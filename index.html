@@ -530,7 +530,12 @@ function updHero(dt) {
   h.vy = Math.min(h.vy + GRAV * dt, 480);
   move(h, dt);
   if (h.ground) h.groundY = h.y + h.h;
-  if (h.ground && Math.abs(h.vx) > 10) h.walk += dt * Math.abs(h.vx) / 10;
+  if (h.ground && Math.abs(h.vx) > 12) {
+    h.walk += dt * Math.abs(h.vx) / 10;
+    const ph = walkPhase(h);
+    if (ph !== h.lastPh && ph % 2 === 0 && Math.abs(h.vx) > 70) G.parts.push({ x: h.x + h.w / 2 - h.face * 8, y: h.y + h.h - 2, vx: -h.face * 20, vy: -15, life: 0.3, c: 'rgba(230,220,200,.8)', sz: 2 });
+    h.lastPh = ph;
+  } else h.lastPh = -1;
   if (h.ground && solid(Math.floor(h.x / T), Math.floor((h.y + h.h + 1) / T)) && solid(Math.floor((h.x + h.w) / T), Math.floor((h.y + h.h + 1) / T))) { h.safeX = h.x; h.safeY = h.y; }
   if (h.y > ROWS * T + 10) {
     h.inv = 0; hurtHero(2, h.x, true);
@@ -925,18 +930,44 @@ function drawCoin(c, cam) {
   const spin = Math.abs(Math.sin(G.t * 5 + c.x * 0.1)), big = c.v >= 5;
   roundCoin(x + c.w / 2, y + c.h / 2, Math.max(1.2, (c.w / 2) * spin), c.h / 2, big ? '#ff9e2c' : '#ffcc33', big ? '#d06a10' : '#e0a000', spin);
 }
+const walkPhase = h => Math.floor(h.walk * 0.85) % 4;
 function drawHero(cam) {
   const h = G.hero; if (h.inv > 0 && Math.floor(G.t * 20) % 2 && G.state === 'play') return;
   if (h.cloak > 0) ctx.globalAlpha = h.cloak < 1.5 && Math.floor(G.t * 10) % 2 ? 0.6 : 0.28;
   const x = Math.round(h.x - cam), y = Math.round(h.y), f = h.face;
   const P = (dx, dy, w, hh, c) => R(f > 0 ? x + dx * HS : x + h.w - (dx + w) * HS, y + dy * HS, w * HS, hh * HS, c);
-  const step = h.ground && Math.abs(h.vx) > 10 ? Math.floor(h.walk) % 2 : 0;
-  const boot = ['#7a4a22', '#3a7bd5', '#e0f0ff'][h.boots], armor = ['#3a7bd5', '#8a5a32', '#9aa3b5', '#d8dde8'][h.armor], helm = ['#c8463a', '#c8463a', '#9aa3b5', '#ffcc33'][h.armor];
-  P(1, 12 - step, 3, 2 + step, boot); P(6, 12 - (1 - step), 3, 2 + (1 - step), boot);
-  if (!h.ground) { P(1, 11, 3, 2, boot); P(6, 12, 3, 2, boot); }
-  P(1, 6, 8, 6, armor); P(1, 10, 8, 1, '#5a3a1a');
-  P(2, 1, 6, 5, '#f5c89a'); P(6, 3, 1, 1, '#000');
-  P(1, 0, 8, 2, helm); P(1, 2, 1, 2, helm); P(4, -2, 2, 2, helm);
+  const boot = ['#7a4a22', '#3a7bd5', '#e0f0ff'][h.boots], bootFar = ['#5a3416', '#2a5aa8', '#a8c0d8'][h.boots];
+  const armor = ['#3a7bd5', '#8a5a32', '#9aa3b5', '#d8dde8'][h.armor], helm = ['#c8463a', '#c8463a', '#9aa3b5', '#ffcc33'][h.armor];
+  const pants = '#4a3a5a', pantsFar = '#2e2440', skin = '#f5c89a';
+  // ---- pose: 4-frame walk cycle, idle breathing, jump / fall ----
+  const moving = h.ground && Math.abs(h.vx) > 12;
+  const ph = moving ? walkPhase(h) : -1;
+  let bob = 0, arm = 0;
+  if (moving) { bob = ph % 2 ? -0.5 : 0; arm = ph === 0 ? 1 : ph === 2 ? -1 : 0; }
+  else if (h.ground) bob = Math.floor(G.t * 1.6) % 2 ? -0.5 : 0; // breathing
+  // legs: far leg (darker) drawn first, near leg on top
+  const leg = (near, pose) => {
+    const pc = near ? pants : pantsFar, bc = near ? boot : bootFar;
+    if (pose === 'fwd') { P(5, 10, 2, 2, pc); P(6, 11, 2, 1.5, pc); P(7, 12, 3, 2, bc); }          // stepping forward
+    else if (pose === 'back') { P(2, 10, 2, 2, pc); P(0.5, 11, 2, 1.5, pc); P(-1, 12, 3, 2, bc); }     // pushing off behind
+    else if (pose === 'lift') { P(3, 10, 2, 1.5, pc); P(3, 11, 3, 2, bc); }                         // passing, foot raised
+    else if (pose === 'tuck') { P(5, 10, 2, 1, pc); P(6, 10.5, 3, 2, bc); }                         // knee up (jumping)
+    else if (pose === 'hang') { P(2, 10, 2, 2.5, pc); P(1, 12.5, 3, 1.5, bc); }                     // dangling (falling)
+    else { P(near ? 5 : 2, 10, 2, 2, pc); P(near ? 5 : 1, 12, 3, 2, bc); }                          // standing
+  };
+  if (!h.ground) { if (h.vy < 0) { leg(false, 'hang'); leg(true, 'tuck'); } else { leg(false, 'back'); leg(true, 'fwd'); } }
+  else if (!moving) { leg(false, 'stand'); leg(true, 'stand'); }
+  else if (ph === 0) { leg(false, 'back'); leg(true, 'fwd'); }
+  else if (ph === 1) { leg(false, 'lift'); leg(true, 'stand'); }
+  else if (ph === 2) { leg(true, 'back'); leg(false, 'fwd'); }
+  else { leg(true, 'lift'); leg(false, 'stand'); }
+  // far arm swings opposite the near leg
+  if (!h.shield || h.block) P(0 - arm * 0.5, 7 + bob, 1, 3, skin);
+  // body + head (bob up and down while walking)
+  P(1, 6 + bob, 8, 4, armor); P(1, 9 + bob, 8, 1, '#5a3a1a'); P(1, 10 + bob, 8, 1, armor);
+  P(2, 1 + bob, 6, 5, skin); P(6, 3 + bob, 1, 1, '#000'); if (moving) P(7, 4 + bob, 1, 1, '#e8a87a');
+  P(1, 0 + bob, 8, 2, helm); P(1, 2 + bob, 1, 2, helm); P(4, -2 + bob, 2, 2, helm);
+  if (moving || !h.ground) P(3, -2.5 + bob, 1, 1, helm); // plume flutters
   const blade = ['#d8dde8', '#e8f0ff', '#bfe6ff', '#ffe27a'][h.sword], blen = 9 + h.sword * 2;
   if (h.atk > 0) {
     const p = 1 - h.atk / 0.26;
@@ -945,14 +976,14 @@ function drawHero(cam) {
       P(8, 6, 2, 2, '#f5c89a'); P(10, 5, 1, 4, '#8a5a00'); P(11, 6, blen, 2, blade); P(11, 6, blen, 1, '#fff');
       if (p < 0.75) { ctx.globalAlpha = 0.5; const sb = swordBox(h); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); const cx = (f > 0 ? h.x + h.w : h.x) - cam; ctx.arc(cx, y + 7 * HS, sb.w - 4, f > 0 ? -1.2 : Math.PI - 0.4, f > 0 ? 0.4 : Math.PI + 1.2); ctx.stroke(); ctx.globalAlpha = 1; }
     }
-  } else { P(8, 7, 2, 2, '#f5c89a'); P(8, 9, 1, 1, '#8a5a00'); P(8, 1, 1, 7, blade); P(7, 8, 3, 1, '#8a5a00'); }
+  } else { const sy = bob + arm * 0.5; P(8, 7 + sy, 2, 2, skin); P(8, 9 + sy, 1, 1, '#8a5a00'); P(8, 1 + sy, 1, 7, blade); P(7, 8 + sy, 3, 1, '#8a5a00'); }
   if (h.shield) {
     const worn = h.shieldHp <= 3, face = worn ? '#2a4a98' : '#3a6ad8';
     if (h.block) { // raised in front
       P(8, 2, 5, 11, '#120a1c'); P(9, 3, 3, 9, face); P(10, 3, 1, 9, '#ffcc33'); P(9, 6, 3, 1, '#ffcc33');
       if (worn) { P(9, 9, 1, 2, '#120a1c'); P(11, 4, 1, 2, '#120a1c'); }
     } else {
-      const sh = h.atk > 0 ? -1 : 0; P(-2 + sh, 5, 4, 7, '#120a1c'); P(-1 + sh, 6, 3, 5, face); P(0 + sh, 6, 1, 5, '#ffcc33'); P(-1 + sh, 8, 3, 1, '#ffcc33');
+      const sh = (h.atk > 0 ? -1 : 0) - arm * 0.5; P(-2 + sh, 5 + bob, 4, 7, '#120a1c'); P(-1 + sh, 6 + bob, 3, 5, face); P(0 + sh, 6 + bob, 1, 5, '#ffcc33'); P(-1 + sh, 8 + bob, 3, 1, '#ffcc33');
     }
   }
   ctx.globalAlpha = 1;
