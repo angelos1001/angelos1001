@@ -348,7 +348,12 @@ function genLevel(n) {
   const ents = [], doors = [], fixedCoins = [];
   const set = (x, y, t) => { if (x >= 0 && x < L && y >= 0 && y < ROWS) tiles[y * L + x] = t; };
   const col = (x, h) => { for (let y = h; y < ROWS; y++) set(x, y, 1); };
-  const MIX = [{ slime: 5, bat: 2, beetle: 2, knight: 1 }, { slime: 3, bat: 3, beetle: 2, spitter: 2, knight: 2 }, { slime: 2, bat: 2, ghost: 3, spitter: 2, knight: 3 }, { bat: 2, beetle: 3, ghost: 2, spitter: 3, knight: 3 }][Math.min(n, 4) - 1];
+  const MIX = [
+    { slime: 4, bat: 2, beetle: 2, frog: 3, knight: 1 },
+    { slime: 2, bat: 2, beetle: 2, spitter: 2, knight: 2, worm: 3, frog: 1 },
+    { slime: 1, bat: 2, ghost: 2, spitter: 2, knight: 2, archer: 3, tortoise: 2 },
+    { bat: 1, beetle: 2, ghost: 2, spitter: 2, knight: 2, imp: 3, tortoise: 2, archer: 1, worm: 1 },
+  ][Math.min(n, 4) - 1];
   const pick = () => { const tot = Object.values(MIX).reduce((a, b) => a + b, 0); let r = R() * tot; for (const k in MIX) { r -= MIX[k]; if (r < 0) return k; } return 'slime'; };
   let h = 13, x = 0;
   for (; x < 12; x++) col(x, h);
@@ -409,13 +414,19 @@ function mkEnemy(type, tx, gy) {
   if (type === 'slime') Object.assign(e, { w: 12, h: 9, hp: s > 1 ? 2 : 1, dmg: 2, coins: 2 + s, speed: 26 + s * 5 });
   if (type === 'bat') Object.assign(e, { w: 12, h: 8, hp: 1 + (s > 2 ? 1 : 0), dmg: 2, coins: 3 + s, speed: 50 + s * 6, fly: true });
   if (type === 'knight') Object.assign(e, { w: 11, h: 16, hp: 2 + s * 2, dmg: 3, coins: 7 + s * 2, speed: 32 + s * 4, jcd: 1 });
+  if (type === 'frog') Object.assign(e, { w: 12, h: 9, hp: 1 + Math.floor(s / 2), dmg: 2, coins: 3 + s, speed: 0, jcd: 1 });
+  if (type === 'worm') Object.assign(e, { w: 12, h: 22, hp: 2 + s, dmg: 3, coins: 6 + s, speed: 0, fly: true, mode: 'under', rise: 0, mt: 1 });
+  if (type === 'archer') Object.assign(e, { w: 10, h: 16, hp: 2 + s, dmg: 2, coins: 7 + s, speed: 45, cd: 1.5, aim: 0 });
+  if (type === 'imp') Object.assign(e, { w: 10, h: 10, hp: 2 + s, dmg: 2, coins: 8 + s, speed: 90, fly: true, cd: 1.5, spit: 0 });
+  if (type === 'tortoise') Object.assign(e, { w: 16, h: 11, hp: 4 + s, dmg: 3, coins: 10 + s, speed: 22 + s * 3, cd: 1 });
   if (type === 'beetle') Object.assign(e, { w: 13, h: 8, hp: 1 + Math.ceil(s / 2), dmg: 2, coins: 4 + s, speed: 28 + s * 4, wind: 0, charge: 0, ccd: 0.5 });
   if (type === 'spitter') Object.assign(e, { w: 10, h: 14, hp: 2 + s, dmg: 2, coins: 6 + s, speed: 0, cd: 1.2, spit: 0 });
   if (type === 'ghost') Object.assign(e, { w: 12, h: 13, hp: 2 + s, dmg: 3, coins: 8 + s * 2, speed: 30 + s * 5, fly: true });
   if (type === 'wyvern') Object.assign(e, { w: 26, h: 18, hp: 10 + s * 6, dmg: 3, coins: 30 + s * 12, speed: 0, boss: true, mini: true, fly: true, cd: 2, mode: 'hover', windT: 0, spit: 0 });
   if (type === 'boss') Object.assign(e, { w: 30, h: 32, hp: 14 + s * 10, dmg: 4, coins: 40 + s * 20, speed: 36 + s * 6, boss: true, cd: 2, jcd: 2.5 });
   e.w = Math.round(e.w * e.S); e.h = Math.round(e.h * e.S);
-  e.maxHp = e.hp; e.x = tx * T; e.y = (type === 'bat' || type === 'ghost' ? gy - 4 : gy) * T - e.h; e.baseY = e.y;
+  e.maxHp = e.hp; e.x = tx * T; e.y = (type === 'bat' || type === 'ghost' ? gy - 4 : type === 'imp' ? gy - 5 : gy) * T - e.h; e.baseY = e.y;
+  if (type === 'worm') { e.gyT = gy * T; e.hidden = true; }
   if (type === 'wyvern') { e.kind = Math.min(s, 4); e.name = ['MOSS WYVERN', 'DUNE WYVERN', 'SHADOW WYVERN', 'EMBER WYVERN'][e.kind - 1]; e.y = -40; }
   if (type === 'boss') { e.kind = Math.min(s, 4); e.name = ['STONE GOLEM', 'SAND GOLEM', 'FROST GOLEM', 'MAGMA GOLEM'][e.kind - 1]; e.windT = 0; e.dashT = 0; }
   return e;
@@ -497,6 +508,7 @@ function swordFx(h, e) { // special powers of the magic blades
   if (h.sword >= 7) { e.burn = 1.9; e.burnT = 0.5; }
   else if (h.sword >= 5 && !e.boss) { e.frozen = 1.4; puff(e.x + e.w / 2, e.y + e.h / 2, '#bff4ff', 6, 50); }
 }
+const shellBlocks = (e, srcX) => e.type === 'tortoise' && Math.sign(srcX - (e.x + e.w / 2)) === e.dir; // armored front
 function damageEnemy(e, dmg) { e.hp -= dmg; e.hurt = 0.15; if (e.hp <= 0) { killEnemy(e); G.enemies.splice(G.enemies.indexOf(e), 1); return true; } return false; }
 const SHIELD_MAX = 8;
 function shieldFacing(h, srcX) { return h.shield && h.block && Math.sign(srcX - (h.x + h.w / 2)) === h.face; }
@@ -597,6 +609,26 @@ function updEnemies(dt) {
         else e.vx *= 0.95;
       }
       e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 4) * 10;
+    } else if (e.type === 'imp') { // hovers above you and drops fireballs
+      if (e.kb <= 0) {
+        if (seen && Math.abs(dx) < 260) { const tx = h.x + h.w / 2 + Math.sin(e.t * 1.3) * 50 - e.w / 2, ty = Math.max(24, h.y - 74); e.vx += (clamp((tx - e.x) * 2, -e.speed, e.speed) - e.vx) * Math.min(1, dt * 3); e.baseY += (ty - e.baseY) * Math.min(1, dt * 1.2); }
+        else e.vx *= 0.95;
+      }
+      e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 5) * 4; e.dir = Math.sign(dx) || e.dir; e.spit -= dt;
+      if ((e.cd -= dt) < 0 && seen && Math.abs(dx) < 34 && dy > 0) { e.cd = 1.5 + Math.random(); e.spit = 0.25; G.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + e.h, w: 8, h: 8, vx: 0, vy: 40, g: 500, dmg: 2, kind: 'fire' }); }
+      if (Math.random() < 0.25) G.parts.push({ x: e.x + Math.random() * e.w, y: e.y + e.h, vx: 0, vy: 30, life: 0.3, c: '#ff8a2a', sz: 1 });
+    } else if (e.type === 'worm') { // tunnels toward you, warns with dust, bursts up
+      e.mt -= dt;
+      if (e.mode === 'up') { e.rise = Math.min(1, e.rise + dt * 5); if (e.mt <= 0) e.mode = 'down'; }
+      else if (e.mode === 'down') { e.rise -= dt * 3; if (e.rise <= 0) { e.rise = 0; e.mode = 'under'; e.mt = 1.3 + Math.random(); } }
+      else if (e.mode === 'warn') { if (Math.random() < 0.7) G.parts.push({ x: e.x + e.w / 2 + (Math.random() - 0.5) * e.w, y: e.gyT - 2, vx: (Math.random() - 0.5) * 40, vy: -60 - Math.random() * 40, life: 0.4, c: '#d8b080', sz: 2 }); if (e.mt <= 0) { e.mode = 'up'; e.mt = 1.6; SFX.bump(); G.shake = 0.1; } }
+      else {
+        const nx = e.x + Math.sign(dx) * 70 * dt, tx = Math.floor((nx + (dx > 0 ? e.w : 0)) / T), ty = Math.floor(e.gyT / T);
+        if (seen && Math.abs(dx) > 4 && solid(tx, ty) && !solid(tx, ty - 1)) e.x = nx;
+        if (e.mt <= 0 && seen && Math.abs(dx) < 26 && Math.abs(dy) < 60) { e.mode = 'warn'; e.mt = 0.6; }
+        if (Math.random() < 0.08 && Math.abs(dx) < 300) G.parts.push({ x: e.x + e.w / 2, y: e.gyT - 1, vx: 0, vy: -20, life: 0.3, c: '#c8a070', sz: 2 });
+      }
+      e.y = e.gyT - e.h * e.rise; e.hidden = e.rise < 0.35;
     } else if (e.type === 'wyvern') {
       const ax = G.arenaX * T, minX = ax + 24, maxX = ax + 29 * T - e.w - 24, hoverY = 13 * T - 110, groundY = 13 * T - e.h - 2;
       const shotKind = ['seed', 'sand', 'shard', 'fire'][e.kind - 1];
@@ -651,6 +683,14 @@ function updEnemies(dt) {
           else if (e.charge > 0) { e.charge -= dt; v = 150 + G.stage * 12; if (Math.random() < 0.3) puff(e.x + e.w / 2, e.y + e.h, '#a98', 1, 20); }
           else if (seen && e.ccd < 0 && Math.abs(dx) < 130 && Math.abs(dy) < 30) { e.dir = Math.sign(dx) || e.dir; e.wind = 0.4; e.ccd = 1.6; v = 0; }
         }
+        if (e.type === 'frog') { v = 0; if (e.ground && (e.jcd -= dt) < 0 && seen && Math.abs(dx) < 220 && Math.abs(dy) < 80) { e.dir = Math.sign(dx) || e.dir; e.jcd = 1.1 + Math.random() * 0.9; e.leap = true; } }
+        if (e.type === 'archer') { // keeps its distance and shoots arrows
+          v = 0;
+          if (e.aim > 0) { e.dir = Math.sign(dx) || e.dir; if ((e.aim -= dt) <= 0) { G.shots.push({ x: e.x + (e.dir > 0 ? e.w : -14), y: e.y + 12, w: 14, h: 4, vx: e.dir * 230, vy: 0, g: 0, dmg: 2, kind: 'arrow' }); e.cd = 1.8 + Math.random(); SFX.swing(); } }
+          else if (seen && Math.abs(dx) < 80 && Math.abs(dy) < 50) { e.dir = -Math.sign(dx) || e.dir; v = e.speed; }
+          else { e.dir = Math.sign(dx) || e.dir; if ((e.cd -= dt) < 0 && seen && Math.abs(dx) < 260 && Math.abs(dy) < 40) e.aim = 0.55; }
+        }
+        if (e.type === 'tortoise' && (e.cd -= dt) < 0 && seen) { e.dir = Math.sign(dx) || e.dir; e.cd = 2.2 + Math.random(); }
         if (e.type === 'spitter') { // rooted plant that lobs seeds
           v = 0; e.dir = Math.sign(dx) || e.dir; e.spit -= dt;
           if ((e.cd -= dt) < 0 && seen && Math.abs(dx) < 220 && Math.abs(dy) < 90) {
@@ -660,10 +700,11 @@ function updEnemies(dt) {
         }
         if (e.ground) {
           const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-          if (!e.boss && e.type !== 'spitter' && !solid(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) { if (e.type === 'knight' && Math.sign(dx) === e.dir) v = 0; else { e.dir *= -1; e.charge = 0; } }
+          if (!e.boss && e.type !== 'spitter' && !solid(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) { if ((e.type === 'knight' && Math.sign(dx) === e.dir) || e.type === 'archer' || e.type === 'frog') v = 0; else { e.dir *= -1; e.charge = 0; } }
           e.vx = e.dir * v;
         }
         if (e.type === 'knight' && e.ground && (e.jcd -= dt) < 0 && Math.abs(dx) < 90 && Math.random() < 0.02) { e.vy = -260; e.jcd = 1.6; }
+        if (e.leap) { e.leap = false; e.vx = e.dir * 115; e.vy = -300; }
         if (e.boss) {
           const k = e.kind;
           if (k !== 2 && (e.jcd -= dt) < 0 && e.ground) { e.vy = k === 3 ? -380 : -340; e.jcd = 1.8 + Math.random() * 1.5; }
@@ -691,10 +732,13 @@ function updEnemies(dt) {
     if (e.y > ROWS * T + 40) { G.enemies.splice(i, 1); continue; }
     if (sb && !e.hidden && e.lastSwing !== h.swing && overlap(sb, e)) {
       e.lastSwing = h.swing;
+      if (shellBlocks(e, h.x + h.w / 2)) { SFX.block(); puff(e.x + (e.dir > 0 ? e.w : 0), e.y + e.h / 2, '#eeeeee', 6, 70); h.vx = -h.face * 140; h.kb = 0.15; }
+      else {
       if (!e.boss && !(e.frozen > 0)) { e.kb = 0.18; e.vx = h.face * 130; if (!e.fly) e.vy = -140; }
       SFX.hit(); puff(e.x + e.w / 2, e.y + e.h / 2, SW(h).glow || '#fff', 5, 60); G.shake = 0.06;
       swordFx(h, e);
       if (damageEnemy(e, swordDmg(h, e))) continue;
+      }
     }
     if (!e.hidden && !(e.frozen > 0) && overlap(h, e)) hurtHero(e.dmg, e.x + e.w / 2);
   }
@@ -711,7 +755,7 @@ function startEnding() {
 }
 function killEnemy(e) {
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
-  SFX.kill(); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff', wyvern: '#ffb04a' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
+  SFX.kill(); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff', wyvern: '#ffb04a', frog: '#6ad86a', worm: '#d8906a', archer: '#e8e8dc', imp: '#ff6a2a', tortoise: '#7a9a5a' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
   dropCoins(cx, cy - 4, e.coins, e.boss ? -260 : -160);
   if (e.mini) { // mid-stage boss: open the arena walls and carry on
     G.boss = null; G.bossOn = false; G.midDone = true; G.shake = 0.5; SFX.clear(); G.shots = [];
@@ -778,7 +822,8 @@ function updWaves(dt) {
     const w = G.waves[i]; w.x += w.vx * dt; w.life -= dt;
     if (w.life <= 0 || solid(Math.floor((w.x + w.w / 2) / T), Math.floor((w.y + w.h / 2) / T))) { G.waves.splice(i, 1); continue; }
     for (const e of [...G.enemies]) if (!e.hidden && !w.hits.includes(e) && overlap(w, e)) {
-      w.hits.push(e); SFX.hit(); puff(e.x + e.w / 2, e.y + e.h / 2, w.col, 5, 60); swordFx(h, e);
+      w.hits.push(e);
+      if (shellBlocks(e, e.x + e.w / 2 - Math.sign(w.vx) * 100)) { SFX.block(); w.life = 0; continue; } SFX.hit(); puff(e.x + e.w / 2, e.y + e.h / 2, w.col, 5, 60); swordFx(h, e);
       damageEnemy(e, Math.ceil(swordDmg(h, e) / 2));
     }
     for (let j = G.shots.length - 1; j >= 0; j--) if (overlap(w, G.shots[j])) { puff(G.shots[j].x + 4, G.shots[j].y + 4, w.col, 4); G.shots.splice(j, 1); }
@@ -1060,6 +1105,43 @@ function drawEnemy(e, cam) {
     P(0, 10, 3, 2 + wv, '#eef4ff'); P(4, 10, 4, 3 - wv, '#eef4ff'); P(9, 10, 3, 2 + wv, '#eef4ff');
     P(6, 4, 2, 3, '#2a2a5a'); P(9, 4, 2, 3, '#2a2a5a'); P(7, 8, 3, 1, '#2a2a5a'); P(2, 2, 2, 1, '#ffffff');
     ctx.globalAlpha = 1;
+  } else if (e.type === 'frog') {
+    const air = !e.ground, g1 = '#3a9a3a', g2 = '#4ab84a', lg = '#2a7a2a';
+    P(1, 3, 10, 5, g1); P(2, 2, 8, 2, g2); P(3, 6, 6, 2, '#c8f0a0');
+    P(2, 0, 3, 3, g1); P(7, 0, 3, 3, g1); P(3, 1, 2, 1, '#fff'); P(8, 1, 2, 1, '#fff'); P(4, 1, 1, 1, '#000'); P(9, 1, 1, 1, '#000');
+    P(9, 5, 3, 1, '#1a5a1a');
+    if (air) { P(-2, 6, 4, 2, lg); P(-3, 8, 3, 1, lg); P(9, 7, 3, 2, lg); } else { P(0, 7, 3, 2, lg); P(9, 7, 3, 2, lg); P(-1, 8, 2, 1, lg); }
+  } else if (e.type === 'worm') {
+    const gy = Math.round(e.gyT);
+    if (e.rise > 0) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x - 30, -50, e.w + 60, gy + 50); ctx.clip();
+      for (let k = 0; k < 5; k++) P(1, 7 + k * 3, 10, 3, k % 2 ? '#c8805a' : '#e0a07a');
+      P(0, 0, 12, 8, '#e0a07a'); P(2, 1, 8, 3, '#4a1010'); P(2, 1, 1, 2, '#fff'); P(5, 1, 1, 1, '#fff'); P(8, 1, 1, 2, '#fff');
+      P(2, 5, 2, 2, '#000'); P(8, 5, 2, 2, '#000'); P(3, 5, 1, 1, '#fff'); P(9, 5, 1, 1, '#fff');
+      ctx.restore();
+    }
+    if (e.mode !== 'up') { const m = e.mode === 'warn' ? 3 : 1.5; R(x - 2, gy - m * 2, e.w + 4, m * 2, '#b8905a'); R(x + 2, gy - m * 2 - 2, e.w - 4, 2, '#c8a070'); }
+  } else if (e.type === 'archer') {
+    const bone = '#e8e8dc', dk = '#8a8a7a';
+    P(2, 0, 6, 5, bone); P(3, 2, 1, 2, '#200'); P(6, 2, 1, 2, '#200'); P(6, 2, 1, 1, '#ff3030'); P(4, 4, 3, 1, dk);
+    P(4, 5, 2, 1, bone); P(3, 6, 4, 4, bone); P(3, 7, 4, 1, dk); P(3, 9, 4, 1, dk); P(3, 10, 4, 1, bone);
+    const st = Math.floor(e.t * 8) % 2 && Math.abs(e.vx) > 1;
+    P(3, 11, 1, 5 - (st ? 1 : 0), bone); P(6, 11, 1, 4 + (st ? 1 : 0), bone);
+    P(9, 2, 1, 11, '#8a5a2a'); P(8, 2, 1, 1, '#8a5a2a'); P(8, 12, 1, 1, '#8a5a2a');
+    if (e.aim > 0) { P(5, 7, 4, 1, bone); P(6, 3, 1, 9, '#ddd'); P(4, 7, 7, 1, '#c8a060'); P(11, 6, 1, 3, '#d8dde8'); }
+    else { P(8, 3, 1, 9, '#ddd'); P(7, 7, 2, 1, bone); }
+  } else if (e.type === 'imp') {
+    const up = Math.floor(e.t * 12) % 2;
+    P(-1, up ? 0 : 3, 3, 3, '#7a1a1a'); P(8, up ? 0 : 3, 3, 3, '#7a1a1a');
+    P(2, 2, 6, 6, '#d83a2a'); P(3, 1, 4, 1, '#d83a2a'); P(2, 0, 1, 2, '#ffcc33'); P(7, 0, 1, 2, '#ffcc33');
+    P(3, 3, 1, 1, '#ffe27a'); P(6, 3, 1, 1, '#ffe27a'); P(4, 5, 2, 1, e.spit > 0 ? '#ffcc33' : '#300');
+    P(4, 8, 1, 2, '#7a1a1a'); P(5, 9, 2, 1, '#7a1a1a'); P(7, 8, 1, 1, '#ff6a1a');
+  } else if (e.type === 'tortoise') {
+    const sh = '#5a7a4a', pl = '#7a9a5a', st = Math.floor(e.t * 6) % 2;
+    P(3, 8, 2, 3 - st, '#8a9a60'); P(10, 8, 2, 2 + st, '#8a9a60');
+    P(2, 1, 11, 7, sh); P(3, 0, 9, 1, sh); P(4, 2, 3, 2, pl); P(8, 2, 3, 2, pl); P(6, 4, 3, 2, pl); P(1, 7, 13, 1, '#3a4a2a');
+    P(4, -1, 1, 1, '#ddd'); P(7, -2, 1, 2, '#ddd'); P(10, -1, 1, 1, '#ddd');
+    P(13, 4, 3, 3, '#a8b870'); P(13, 3, 3, 1, '#c8c8c8'); P(15, 4, 1, 1, '#000'); P(12, 2, 2, 6, '#c8c8c8');
   } else if (e.type === 'wyvern') {
     const [b, dk, belly, eye] = [null, ['#4a9a4a', '#2f6a32', '#a8e070', '#ffe27a'], ['#c8a060', '#8a6a3a', '#f0d8a0', '#ff3a3a'], ['#8a7ad0', '#5a4aa0', '#d8ccff', '#ff4aff'], ['#c8401a', '#6a1a0a', '#ffb04a', '#ffe27a']][e.kind];
     const up = Math.floor(e.t * (e.mode === 'dive' ? 16 : 8)) % 2;
@@ -1185,6 +1267,7 @@ function draw() {
         if (s.wait > 0) { if (Math.floor(G.t * 12) % 2) { R(x + 2, 2, 4, 4, '#ffffff'); R(x, 3, 8, 2, '#bfe8ff'); } }
         else { R(x, s.y, 8, 6, '#e8f8ff'); R(x + 1, s.y + 6, 6, 5, '#bfe8ff'); R(x + 2, s.y + 11, 4, 3, '#8fd0f0'); R(x + 3, s.y + 14, 2, 2, '#4a8ab8'); R(x + 1, s.y + 1, 1, 8, '#fff'); }
       }
+      else if (s.kind === 'arrow') { const d = Math.sign(s.vx), hx = d > 0 ? x + s.w - 3 : x; R(x, s.y + 1, s.w, 2, '#c8a060'); R(hx, s.y, 3, 4, '#d8dde8'); R(d > 0 ? x : x + s.w - 3, s.y - 1, 3, 2, '#ff6a6a'); R(d > 0 ? x : x + s.w - 3, s.y + 3, 3, 2, '#ff6a6a'); }
       else if (s.kind === 'shard') { R(x, s.y + 2, 8, 4, '#8fd0f0'); R(x + 2, s.y, 4, 8, '#e8f8ff'); }
       else if (s.kind === 'sand') { R(x, s.y, 8, 8, '#7a5a2a'); R(x + 1, s.y + 1, 6, 6, '#e8c98a'); R(x + 2, s.y + 2, 2, 2, '#fff0c8'); }
       else if (s.kind === 'flame') { const fl = Math.floor(G.t * 16) % 2; R(x, s.y + 4, 10, 10, '#ff4a12'); R(x + 2 - fl, s.y + fl * 2, 6, 8, '#ff9a2a'); R(x + 3, s.y + 6, 4, 6, '#ffe27a'); }
