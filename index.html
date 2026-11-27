@@ -502,11 +502,11 @@ const SWORDS = ['Short Sword', 'Broad Sword', 'Knight Blade', 'Gilded Edge'], AR
 function shopItems() {
   const h = G.hero;
   return [
-    h.sword < 3 ? { name: SWORDS[h.sword + 1], desc: `Sword power ${h.sword + 1} → ${h.sword + 2}, longer reach`, cost: [150, 400, 800][h.sword], buy: () => h.sword++ } : { name: SWORDS[3], desc: 'Your blade is legendary', cost: 0, maxed: true },
-    h.armor < 3 ? { name: ARMORS[h.armor + 1], desc: 'Blocks half a heart more per hit', cost: [120, 350, 750][h.armor], buy: () => h.armor++ } : { name: ARMORS[3], desc: 'Fully armored', cost: 0, maxed: true },
-    h.boots < 2 ? { name: BOOTS[h.boots + 1], desc: 'Run faster and jump higher', cost: [200, 550][h.boots], buy: () => h.boots++ } : { name: BOOTS[2], desc: 'Fast as the wind', cost: 0, maxed: true },
-    h.hearts < 3 ? { name: 'Heart Crystal', desc: 'Adds one heart to your life', cost: 250 * (h.hearts + 1), buy: () => { h.hearts++; h.maxHp += 2; h.hp += 2; } } : { name: 'Heart Crystal', desc: 'Sold out', cost: 0, maxed: true },
-    { name: 'Healing Potion', desc: h.hp < h.maxHp ? 'Restore all hearts' : 'You are at full health', cost: 60, full: h.hp >= h.maxHp, buy: () => { h.hp = h.maxHp; } },
+    h.sword < 3 ? { name: SWORDS[h.sword + 1], desc: `Sword power ${h.sword + 1} → ${h.sword + 2}, longer reach`, cost: [30, 80, 160][h.sword], buy: () => h.sword++ } : { name: SWORDS[3], desc: 'Your blade is legendary', cost: 0, maxed: true },
+    h.armor < 3 ? { name: ARMORS[h.armor + 1], desc: 'Blocks half a heart more per hit', cost: [25, 70, 150][h.armor], buy: () => h.armor++ } : { name: ARMORS[3], desc: 'Fully armored', cost: 0, maxed: true },
+    h.boots < 2 ? { name: BOOTS[h.boots + 1], desc: 'Run faster and jump higher', cost: [40, 110][h.boots], buy: () => h.boots++ } : { name: BOOTS[2], desc: 'Fast as the wind', cost: 0, maxed: true },
+    h.hearts < 3 ? { name: 'Heart Crystal', desc: 'Adds one heart to your life', cost: 50 * (h.hearts + 1), buy: () => { h.hearts++; h.maxHp += 2; h.hp += 2; } } : { name: 'Heart Crystal', desc: 'Sold out', cost: 0, maxed: true },
+    { name: 'Healing Potion', desc: h.hp < h.maxHp ? 'Restore all hearts' : 'You are at full health', cost: 15, full: h.hp >= h.maxHp, buy: () => { h.hp = h.maxHp; } },
   ];
 }
 const shopEl = document.getElementById('shop'), itemsEl = document.getElementById('items');
