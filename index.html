@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>My Little Sword Adventure</title>
+<meta name="description" content="A retro sword platformer: slay monsters, catch coins high in the air, buy legendary gear and rescue the princess.">
+<meta name="theme-color" content="#120d1f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sword Adventure">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
   :root{--bg:#120d1f;--panel:#1f1733;--panel2:#2b2147;--ink:#f6ecd0;--dim:#a99fc0;--gold:#ffcc33;--accent:#e2574c;--ok:#5fd17a}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Courier New",ui-monospace,monospace;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -1324,6 +1333,8 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 window.__G = G;
+// installable / offline when served over http(s); opening the file directly still works
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 })();
 </script>
 </body>

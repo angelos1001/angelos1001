@@ -1,0 +1,42 @@
+MY LITTLE SWORD ADVENTURE
+=========================
+
+A retro sword platformer. Fight through 4 lands, beat the Wyvern and the
+Golem in each, catch coins high in the air, buy better gear, and rescue
+the princess!
+
+HOW TO START
+------------
+Just open index.html in any modern browser (Chrome, Edge, Firefox, Safari).
+No install or internet needed. Keep the "icons" folder next to it.
+
+PLAY IT AS AN APP (phone, tablet or computer)
+---------------------------------------------
+Put the folder on any web host (for example GitHub Pages, Netlify or
+itch.io as an HTML game) and open it in a browser, then:
+  - Android / Chrome:  menu > "Install app" / "Add to Home screen"
+  - iPhone / iPad:     Share > "Add to Home Screen"
+  - Desktop Chrome/Edge: the install icon in the address bar
+After the first visit it also works offline.
+
+CONTROLS
+--------
+  Left / Right (A / D)   move
+  Z or Space             jump  (hold for a higher jump)
+  X                      sword
+  Down (S)               hold up your shield
+  Up (W)                 enter a SHOP door
+  C                      cloak of invisibility
+  P                      pause          M  music on/off
+  F                      fullscreen     H  high scores (title screen)
+On touch screens, on-screen buttons appear.
+
+TIPS
+----
+  - Coins are worth more the higher you are when you grab them (up to 65!).
+  - Hit the ? blocks from below at the top of a jump.
+  - Shell Tortoises block your sword from the front: hit them from behind.
+  - Watch for dust: a Sand Worm is about to burst out.
+  - Your shield breaks after enough hits: buy a new one in the shop.
+  - Each land's shop sells new swords. The magic ones freeze, burn, and
+    fire crescent waves.

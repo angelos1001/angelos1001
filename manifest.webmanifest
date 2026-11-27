@@ -1,0 +1,17 @@
+{
+  "name": "My Little Sword Adventure",
+  "short_name": "Sword Adventure",
+  "description": "A retro sword platformer: slay monsters, catch coins high in the air, buy legendary gear and rescue the princess.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#120d1f",
+  "theme_color": "#120d1f",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
