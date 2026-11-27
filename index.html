@@ -396,7 +396,7 @@ function genLevel(n) {
 }
 
 // ---------- state ----------
-const G = { state: 'title', stage: 1, lvl: null, hero: null, enemies: [], coins: [], parts: [], shots: [], cam: 0, msg: '', msgT: 0, bossOn: false, boss: null, clearT: 0, total: 0, shake: 0, t: 0, best: store.get('coinblade.best', 0), deadT: 0 };
+const G = { state: 'title', stage: 1, lvl: null, hero: null, enemies: [], coins: [], parts: [], shots: [],  waves: [], cam: 0, msg: '', msgT: 0, bossOn: false, boss: null, clearT: 0, total: 0, shake: 0, t: 0, best: store.get('coinblade.best', 0), deadT: 0 };
 const tileAt = (tx, ty) => (tx < 0 || tx >= G.lvl.L || ty < 0 || ty >= ROWS) ? 0 : G.lvl.tiles[ty * G.lvl.L + tx];
 const solid = (tx, ty) => { if (tx < 0 || tx >= G.lvl.L) return true; const t = tileAt(tx, ty); return t === 1 || t === 2 || t === 3 || t === 4 || t === 6; };
 
@@ -429,7 +429,7 @@ function startStage(n, fresh) {
   G.hero.hp = G.hero.maxHp;
   G.enemies = G.lvl.ents.map(d => mkEnemy(d.type, d.tx, d.gy));
   G.coins = G.lvl.fixedCoins.map(c => ({ x: c.x, y: c.y, w: 15, h: 15, v: 1, fixed: true, vx: 0, vy: 0 }));
-  G.parts = []; G.shots = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0; G.midDone = false; G.arenaX = 0;
+  G.parts = []; G.shots = []; G.waves = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0; G.midDone = false; G.arenaX = 0;
   G.princess = n >= THEMES.length ? { x: (G.lvl.L - 4) * T, y: 13 * T - 16 * HS, w: 10 * HS, h: 16 * HS, free: false, lift: 0 } : null;
   banner(`STAGE ${n}: ${G.lvl.theme.name}`, 3);
   G.state = 'play';
@@ -478,7 +478,26 @@ function puff(x, y, c, n = 6, sp = 80) { for (let i = 0; i < n; i++) { const a =
 function floatText(x, y, s, c = '#ffcc33', size = 8) { G.parts.push({ x, y, vx: 0, vy: -40, life: 0.9, text: s, c, size }); }
 
 // ---------- hero ----------
-function swordBox(h) { const reach = (15 + h.sword * 2) * HS; return { x: h.face > 0 ? h.x + h.w - 4 : h.x - reach + 4, y: h.y - 2, w: reach, h: 13 * HS }; }
+// Swords: each land's shops sell new blades (stage = first land where it is sold). Higher blades gain special powers.
+const SWORDS = [
+  { n: 'Short Sword', cost: 0, stage: 1, blade: '#d8dde8', reach: 15, len: 9, fx: '' },
+  { n: 'Broad Sword', cost: 30, stage: 1, blade: '#e8f0ff', reach: 17, len: 11, fx: 'longer reach' },
+  { n: 'Knight Blade', cost: 80, stage: 1, blade: '#bfe6ff', reach: 19, len: 13, fx: 'sharp and sturdy' },
+  { n: 'Gilded Edge', cost: 160, stage: 2, blade: '#ffe27a', reach: 21, len: 15, fx: 'shines like gold' },
+  { n: 'Desert Scimitar', cost: 240, stage: 2, blade: '#f4d6a0', reach: 22, len: 15, fx: 'wide sweeping arc' },
+  { n: 'Frost Brand', cost: 340, stage: 3, blade: '#9ae8ff', reach: 23, len: 16, fx: 'freezes enemies solid', glow: '#9ae8ff' },
+  { n: 'Moonlight Saber', cost: 460, stage: 3, blade: '#ece6ff', reach: 24, len: 16, fx: 'fires crescent waves + freezes', glow: '#c8b8ff' },
+  { n: 'Flame Tongue', cost: 600, stage: 4, blade: '#ff8a3a', reach: 25, len: 17, fx: 'sets foes ablaze + waves', glow: '#ff6a1a' },
+  { n: 'Dragon Slayer', cost: 800, stage: 4, blade: '#ff4a6a', reach: 27, len: 18, fx: 'crushes bosses, fire + waves', glow: '#ff3a5a' },
+];
+const SW = h => SWORDS[h.sword];
+function swordBox(h) { const reach = SW(h).reach * HS, wide = h.sword >= 4 ? 8 : 0; return { x: h.face > 0 ? h.x + h.w - 4 : h.x - reach + 4, y: h.y - 2 - wide / 2, w: reach, h: 13 * HS + wide }; }
+const swordDmg = (h, e) => 1 + h.sword + (e.boss && h.sword >= 8 ? 3 : 0);
+function swordFx(h, e) { // special powers of the magic blades
+  if (h.sword >= 7) { e.burn = 1.9; e.burnT = 0.5; }
+  else if (h.sword >= 5 && !e.boss) { e.frozen = 1.4; puff(e.x + e.w / 2, e.y + e.h / 2, '#bff4ff', 6, 50); }
+}
+function damageEnemy(e, dmg) { e.hp -= dmg; e.hurt = 0.15; if (e.hp <= 0) { killEnemy(e); G.enemies.splice(G.enemies.indexOf(e), 1); return true; } return false; }
 const SHIELD_MAX = 8;
 function shieldFacing(h, srcX) { return h.shield && h.block && Math.sign(srcX - (h.x + h.w / 2)) === h.face; }
 function shieldHit(n, x, y) {
@@ -512,7 +531,11 @@ function updHero(dt) {
   else { h.vx += (dir * sp - h.vx) * Math.min(1, dt * (h.ground ? 16 : 9)); if (dir) h.face = dir; }
   if (tap('jump') && h.ground) { h.vy = -(310 + h.boots * 24); SFX.jump(); }
   if (!key('jump') && h.vy < -130) h.vy = -130;
-  if (tap('atk') && h.atk <= 0 && !h.block) { h.atk = 0.26; h.swing++; SFX.swing(); }
+  if (tap('atk') && h.atk <= 0 && !h.block) {
+    h.atk = 0.26; h.swing++; SFX.swing();
+    if (h.sword >= 6) G.waves.push({ x: h.face > 0 ? h.x + h.w : h.x - 20, y: h.y, w: 20, h: 26, vx: h.face * 290, life: 0.5, hits: [], col: SW(h).glow, face: h.face });
+  }
+  if (SW(h).glow && Math.random() < dt * 5) G.parts.push({ x: h.x + h.w / 2 + h.face * 10, y: h.y + Math.random() * 14, vx: 0, vy: -20, life: 0.4, c: SW(h).glow, sz: 1 });
   if (h.atk > 0) h.atk -= dt;
   if (h.inv > 0) h.inv -= dt;
   if (tap('cloak')) { if (h.cloaks > 0 && h.cloak <= 0) { h.cloaks--; h.cloak = 6; SFX.cloak(); puff(h.x + h.w / 2, h.y + h.h / 2, '#c8b0ff', 14, 90); banner('INVISIBLE!', 1.2); } else SFX.nope(); }
@@ -561,9 +584,14 @@ function updEnemies(dt) {
     const e = G.enemies[i];
     if (!e.boss && Math.abs(e.x - h.x) > W) continue;
     e.t += dt; if (e.hurt > 0) e.hurt -= dt;
+    if (e.burn > 0) {
+      e.burn -= dt; if (Math.random() < 0.5) G.parts.push({ x: e.x + Math.random() * e.w, y: e.y + Math.random() * e.h * 0.5, vx: 0, vy: -50, life: 0.35, c: Math.random() < 0.5 ? '#ff6a1a' : '#ffcc33', sz: 2 });
+      if ((e.burnT -= dt) <= 0) { e.burnT = 0.6; if (damageEnemy(e, 1)) continue; }
+    }
     const dx = (h.x + h.w / 2) - (e.x + e.w / 2), dy = (h.y + h.h / 2) - (e.y + e.h / 2), seen = h.cloak <= 0 || e.boss;
     if (e.kb > 0) e.kb -= dt;
-    if (e.type === 'bat') {
+    if (e.frozen > 0) e.frozen -= dt; // frozen solid: no moving
+    else if (e.type === 'bat') {
       if (e.kb <= 0) {
         if (seen && Math.abs(dx) < 170) { e.vx += Math.sign(dx) * 160 * dt; e.vx = clamp(e.vx, -e.speed, e.speed); e.baseY += clamp(dy, -40, 40) * dt * 0.9; }
         else e.vx *= 0.95;
@@ -662,12 +690,13 @@ function updEnemies(dt) {
     }
     if (e.y > ROWS * T + 40) { G.enemies.splice(i, 1); continue; }
     if (sb && !e.hidden && e.lastSwing !== h.swing && overlap(sb, e)) {
-      e.lastSwing = h.swing; e.hp -= 1 + h.sword; e.hurt = 0.15;
-      if (!e.boss) { e.kb = 0.18; e.vx = h.face * 130; if (!e.fly) e.vy = -140; }
-      SFX.hit(); puff(e.x + e.w / 2, e.y + e.h / 2, '#fff', 5, 60); G.shake = 0.06;
-      if (e.hp <= 0) { killEnemy(e); G.enemies.splice(i, 1); continue; }
+      e.lastSwing = h.swing;
+      if (!e.boss && !(e.frozen > 0)) { e.kb = 0.18; e.vx = h.face * 130; if (!e.fly) e.vy = -140; }
+      SFX.hit(); puff(e.x + e.w / 2, e.y + e.h / 2, SW(h).glow || '#fff', 5, 60); G.shake = 0.06;
+      swordFx(h, e);
+      if (damageEnemy(e, swordDmg(h, e))) continue;
     }
-    if (!e.hidden && overlap(h, e)) hurtHero(e.dmg, e.x + e.w / 2);
+    if (!e.hidden && !(e.frozen > 0) && overlap(h, e)) hurtHero(e.dmg, e.x + e.w / 2);
   }
 }
 function sandBurst(e) {
@@ -743,6 +772,18 @@ function updShots(dt) {
     if (dead) { puff(s.x + s.w / 2, s.y + s.h / 2, { seed: '#9cff5a', fire: '#ff8a2a', flame: '#ff8a2a', ice: '#e8f8ff', shard: '#bfe8ff', sand: '#e8c98a' }[s.kind] || '#9a8f80', 6); G.shots.splice(i, 1); }
   }
 }
+function updWaves(dt) {
+  const h = G.hero;
+  for (let i = G.waves.length - 1; i >= 0; i--) {
+    const w = G.waves[i]; w.x += w.vx * dt; w.life -= dt;
+    if (w.life <= 0 || solid(Math.floor((w.x + w.w / 2) / T), Math.floor((w.y + w.h / 2) / T))) { G.waves.splice(i, 1); continue; }
+    for (const e of [...G.enemies]) if (!e.hidden && !w.hits.includes(e) && overlap(w, e)) {
+      w.hits.push(e); SFX.hit(); puff(e.x + e.w / 2, e.y + e.h / 2, w.col, 5, 60); swordFx(h, e);
+      damageEnemy(e, Math.ceil(swordDmg(h, e) / 2));
+    }
+    for (let j = G.shots.length - 1; j >= 0; j--) if (overlap(w, G.shots[j])) { puff(G.shots[j].x + 4, G.shots[j].y + 4, w.col, 4); G.shots.splice(j, 1); }
+  }
+}
 function updParts(dt) {
   for (let i = G.parts.length - 1; i >= 0; i--) {
     const p = G.parts[i]; p.life -= dt;
@@ -764,7 +805,7 @@ const ART = {
   potion: ['......kkkk......', '.....kcccck.....', '......kkkk......', '......kWWk......', '......kWWk......', '.....kWWWWk.....', '....kWWWWWWk....', '...kWPPPPPPWk...', '..kPPWPPPPPPPk..', '..kPWPPPPPPPPk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPppk..', '...kPPPPPPppk...', '....kkkkkkkk....', '................'],
 };
 const TIER = {
-  sword: [{ W: '#f4f6fb', w: '#9aa3b5' }, { W: '#ffffff', w: '#b8c4dc' }, { W: '#d8f2ff', w: '#4a8ad0' }, { W: '#fff6b8', w: '#e0a800' }],
+  sword: [{ W: '#f4f6fb', w: '#9aa3b5' }, { W: '#ffffff', w: '#b8c4dc' }, { W: '#d8f2ff', w: '#4a8ad0' }, { W: '#fff6b8', w: '#e0a800' }, { W: '#fff0d0', w: '#c89a50' }, { W: '#e0faff', w: '#3ab8e8' }, { W: '#f4f0ff', w: '#9a88e0' }, { W: '#ffd08a', w: '#e04a10' }, { W: '#ffb0c0', w: '#c0102a' }],
   armor: [{ A: '#4a8ae0', a: '#2a5aa8' }, { A: '#b07a4a', a: '#6e4526' }, { A: '#c9d0dc', a: '#6a7280' }, { A: '#eef2fa', a: '#9aa3b8' }],
   boots: [{ B: '#9a6a3a', w: '#ddd' }, { B: '#3a7bd5', w: '#e0f0ff' }, { B: '#e8f4ff', w: '#7fd8ff' }],
 };
@@ -780,11 +821,16 @@ function itemIcon(kind, tier) {
   ART[kind].forEach((row, py) => [...row].forEach((ch, px) => { const col = pal[ch]; if (ch !== '.' && col) { x.fillStyle = col; x.fillRect(px * 3, py * 3, 3, 3); } }));
   return c;
 }
-const SWORDS = ['Short Sword', 'Broad Sword', 'Knight Blade', 'Gilded Edge'], ARMORS = ['Cloth Tunic', 'Leather Mail', 'Chain Mail', 'Plate Armor'], BOOTS = ['Sandals', 'Swift Boots', 'Wind Boots'];
+const ARMORS = ['Cloth Tunic', 'Leather Mail', 'Chain Mail', 'Plate Armor'], BOOTS = ['Sandals', 'Swift Boots', 'Wind Boots'];
 function shopItems() {
   const h = G.hero;
   return [
-    h.sword < 3 ? { name: SWORDS[h.sword + 1], desc: `Sword power ${h.sword + 1} → ${h.sword + 2}, longer reach`, icon: ['sword', h.sword + 1], cost: [30, 80, 160][h.sword], buy: () => h.sword++ } : { icon: ['sword', 3], name: SWORDS[3], desc: 'Your blade is legendary', cost: 0, maxed: true },
+    (() => {
+      const nx = SWORDS[h.sword + 1];
+      if (!nx) return { icon: ['sword', h.sword], name: SWORDS[h.sword].n, desc: 'The mightiest blade in the realm', cost: 0, maxed: true };
+      if (nx.stage > G.stage) return { icon: ['sword', h.sword], name: SWORDS[h.sword].n, desc: `Finer blades are sold in the next land`, cost: 0, maxed: true, label: 'LATER' };
+      return { icon: ['sword', h.sword + 1], name: nx.n, desc: `Power ${h.sword + 1} → ${h.sword + 2} · ${nx.fx}`, cost: nx.cost, buy: () => h.sword++ };
+    })(),
     h.armor < 3 ? { name: ARMORS[h.armor + 1], desc: 'Blocks half a heart more per hit', icon: ['armor', h.armor + 1], cost: [25, 70, 150][h.armor], buy: () => h.armor++ } : { icon: ['armor', 3], name: ARMORS[3], desc: 'Fully armored', cost: 0, maxed: true },
     h.boots < 2 ? { name: BOOTS[h.boots + 1], desc: 'Run faster and jump higher', icon: ['boots', h.boots + 1], cost: [40, 110][h.boots], buy: () => h.boots++ } : { icon: ['boots', 2], name: BOOTS[2], desc: 'Fast as the wind', cost: 0, maxed: true },
     h.hearts < 3 ? { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Adds one heart to your life', cost: 50 * (h.hearts + 1), buy: () => { h.hearts++; h.maxHp += 2; h.hp += 2; } } : { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Sold out', cost: 0, maxed: true },
@@ -801,7 +847,7 @@ function renderShop() {
   shopItems().forEach((it, i) => {
     const b = document.createElement('button'); b.className = 'item';
     b.disabled = it.maxed || it.full || G.hero.coins < it.cost;
-    b.innerHTML = `<span class="k">${i + 1}</span><span class="n">${it.name}<small>${it.desc}</small></span><span class="c">${it.maxed ? 'MAX' : '◉ ' + it.cost}</span>`;
+    b.innerHTML = `<span class="k">${i + 1}</span><span class="n">${it.name}<small>${it.desc}</small></span><span class="c">${it.maxed ? (it.label || 'MAX') : '◉ ' + it.cost}</span>`;
     b.insertBefore(itemIcon(...it.icon), b.children[1]);
     b.addEventListener('click', () => buyItem(i));
     itemsEl.appendChild(b);
@@ -837,7 +883,7 @@ function update(dt) {
   if (tap('pause') || tap('esc')) { G.state = 'pause'; return; }
   updHero(dt);
   if (G.state !== 'play') return;
-  updEnemies(dt); updCoins(dt); updShots(dt); updParts(dt);
+  updEnemies(dt); updWaves(dt); updCoins(dt); updShots(dt); updParts(dt);
   if (G.princess && G.princess.free && G.princess.lift < 60) G.princess.lift += dt * 40;
   const h = G.hero, maxCam = G.lvl.L * T - W;
   let target = h.x + h.w / 2 - W / 2 + h.face * 30;
@@ -958,13 +1004,13 @@ function drawHero(cam) {
   P(2, 1 + bob, 6, 5, skin); P(6, 3 + bob, 1, 1, '#000'); if (moving) P(7, 4 + bob, 1, 1, '#e8a87a');
   P(1, 0 + bob, 8, 2, helm); P(1, 2 + bob, 1, 2, helm); P(4, -2 + bob, 2, 2, helm);
   if (moving || !h.ground) P(3, -2.5 + bob, 1, 1, helm); // plume flutters
-  const blade = ['#d8dde8', '#e8f0ff', '#bfe6ff', '#ffe27a'][h.sword], blen = 9 + h.sword * 2;
+  const blade = SW(h).blade, blen = SW(h).len;
   if (h.atk > 0) {
     const p = 1 - h.atk / 0.26;
     if (p < 0.3) { P(-2, -6, 2, 8, blade); P(-3, 1, 4, 1, '#8a5a00'); }
     else {
       P(8, 6, 2, 2, '#f5c89a'); P(10, 5, 1, 4, '#8a5a00'); P(11, 6, blen, 2, blade); P(11, 6, blen, 1, '#fff');
-      if (p < 0.75) { ctx.globalAlpha = 0.5; const sb = swordBox(h); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); const cx = (f > 0 ? h.x + h.w : h.x) - cam; ctx.arc(cx, y + 7 * HS, sb.w - 4, f > 0 ? -1.2 : Math.PI - 0.4, f > 0 ? 0.4 : Math.PI + 1.2); ctx.stroke(); ctx.globalAlpha = 1; }
+      if (p < 0.75) { ctx.globalAlpha = 0.6; const sb = swordBox(h); ctx.strokeStyle = SW(h).glow || '#fff'; ctx.lineWidth = h.sword >= 4 ? 4 : 3; ctx.beginPath(); const cx = (f > 0 ? h.x + h.w : h.x) - cam; ctx.arc(cx, y + 7 * HS, sb.w - 4, f > 0 ? -1.2 : Math.PI - 0.4, f > 0 ? 0.4 : Math.PI + 1.2); ctx.stroke(); ctx.globalAlpha = 1; }
     }
   } else { const sy = bob + arm * 0.5; P(8, 7 + sy, 2, 2, skin); P(8, 9 + sy, 1, 1, '#8a5a00'); P(8, 1 + sy, 1, 7, blade); P(7, 8 + sy, 3, 1, '#8a5a00'); }
   if (h.shield) {
@@ -1038,6 +1084,7 @@ function drawEnemy(e, cam) {
     P(0, 10, 5, 12, c2); P(25, 10, 5, 12, c2); P(4, 26, 8, 6, c2); P(18, 26, 8, 6, c2);
     P(10, 14, 3, 3, gem); P(17, 18, 2, 2, gem); P(12, 20, 2, 2, c2); if (magma) { P(6, 22, 1, 4, gem); P(22, 8, 1, 5, gem); }
   }
+  if (e.frozen > 0) { ctx.globalAlpha = 0.55; R(x - 1, y - 1, e.w + 2, e.h + 2, '#9ae8ff'); ctx.globalAlpha = 1; R(x + 2, y + 2, 2, 2, '#fff'); R(x + e.w - 5, y + e.h - 6, 2, 2, '#fff'); }
   if (!e.boss && e.maxHp > 1 && e.hp < e.maxHp) { R(x, y - 6, e.w, 3, '#000'); R(x, y - 6, Math.max(1, e.w * e.hp / e.maxHp), 3, '#ff4a4a'); }
 }
 function drawPrincess(pr, cam) {
@@ -1093,7 +1140,7 @@ function drawHUD() {
   if (gear) text(gear, W - 8, 28, 7, '#c8b0ff', 'right');
   if (h.cloak > 0) { text('INVISIBLE', 8, 38, 7, '#c8b0ff'); R(8, 48, 50, 3, '#000'); R(8, 48, 50 * h.cloak / 6, 3, '#b08aff'); }
   text(`STAGE ${G.stage}`, W - 8, 7, 8, '#fff', 'right');
-  text(`SWD ${h.sword + 1}  ARM ${h.armor}  BTS ${h.boots}`, W - 8, 18, 7, '#e8e0ff', 'right');
+  text(`${SW(h).n.toUpperCase()} (${h.sword + 1})  ARM ${h.armor}  BTS ${h.boots}`, W - 8, 18, 7, SW(h).glow || '#e8e0ff', 'right');
   if (G.boss) {
     const b = G.boss, bw = 200;
     text(b.name, W / 2, H - 22, 7, '#ffb08a', 'center');
@@ -1124,6 +1171,13 @@ function draw() {
   for (const c of G.coins) drawCoin(c, cam);
   if (G.state !== 'title') {
     for (const e of G.enemies) drawEnemy(e, cam);
+    for (const w of G.waves) {
+      const cx = w.x + w.w / 2 - cam - w.face * 6, cy = w.y + w.h / 2;
+      ctx.globalAlpha = Math.min(1, w.life * 3); ctx.strokeStyle = w.col; ctx.lineWidth = 5; ctx.beginPath();
+      ctx.arc(cx, cy, 16, w.face > 0 ? -1.1 : Math.PI - 1.1 + 0.0, w.face > 0 ? 1.1 : Math.PI + 1.1); ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, 16, w.face > 0 ? -0.9 : Math.PI - 0.9, w.face > 0 ? 0.9 : Math.PI + 0.9); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     for (const s of G.shots) {
       const x = s.x - cam;
       if (s.kind === 'seed') { R(x, s.y, 6, 6, '#000'); R(x + 1, s.y + 1, 4, 4, '#9cff5a'); R(x + 1, s.y + 1, 2, 1, '#eaffc0'); }
