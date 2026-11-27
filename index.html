@@ -12,13 +12,16 @@
   #shop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
   #shop.open{display:flex}
   .shopbox{background:var(--panel);border:4px solid var(--gold);box-shadow:0 0 0 4px #000,0 12px 40px rgba(0,0,0,.6);padding:16px 18px;width:min(560px,100%);max-height:100%;overflow:auto;box-sizing:border-box}
-  .shopbox h2{margin:0 0 4px;color:var(--gold);letter-spacing:2px;font-size:22px}
+  .shopbox h2{margin:0 0 2px;color:var(--gold);letter-spacing:2px;font-size:20px}
   .shopbox .purse{margin:0 0 12px;color:var(--dim)}
   .shopbox .purse b{color:var(--gold)}
-  .item{display:flex;gap:10px;align-items:center;background:var(--panel2);border:2px solid #000;padding:8px 10px;margin:6px 0;cursor:pointer;width:100%;color:var(--ink);font:inherit;text-align:left}
+  .item{display:flex;gap:10px;align-items:center;background:var(--panel2);border:2px solid #000;padding:5px 10px;margin:5px 0;cursor:pointer;width:100%;color:var(--ink);font:inherit;text-align:left}
   .item:hover:not(:disabled),.item:focus-visible{border-color:var(--gold);outline:none}
   .item:disabled{opacity:.45;cursor:default}
   .item .k{background:#000;color:var(--gold);padding:2px 7px;font-weight:bold}
+  .item canvas{width:44px;height:44px;flex:none;image-rendering:pixelated;border:2px solid #000;box-shadow:inset 0 0 0 1px rgba(255,204,51,.35)}
+  .item:hover:not(:disabled) canvas{animation:bob .6s ease-in-out infinite alternate}
+  @keyframes bob{to{transform:translateY(-3px) rotate(-3deg)}}
   .item .n{flex:1}
   .item .n small{display:block;color:var(--dim)}
   .item .c{color:var(--gold);font-weight:bold;white-space:nowrap}
@@ -39,7 +42,7 @@
   <div id="shop" role="dialog" aria-label="Shop">
     <div class="shopbox">
       <h2>&#9876; THE COIN TRADER</h2>
-      <p class="purse">Your purse: <b id="purse">0</b> coins &nbsp;·&nbsp; keys 1–5 to buy, Esc to leave</p>
+      <p class="purse">Your purse: <b id="purse">0</b> coins &nbsp;·&nbsp; 1–5 buy · Esc leave</p>
       <div id="items"></div>
       <button id="leave">LEAVE SHOP</button>
     </div>
@@ -130,12 +133,13 @@ const SONGS = {
 };
 SONGS.title = { ...SONGS.meadow, bpm: 112 };
 const STAGE_SONGS = ['meadow', 'dunes', 'keep'];
+const MUSIC_VOL = 0.35; // kept low so sound effects stand out
 const Music = {
   cur: null, step: 0, nextT: 0, out: null, noise: null,
   muted: store.get('coinblade.muted', false),
   init() {
     if (this.out || !audio()) return !!this.out;
-    this.out = AC.createGain(); this.out.gain.value = this.muted ? 0 : 0.8; this.out.connect(AC.destination);
+    this.out = AC.createGain(); this.out.gain.value = this.muted ? 0 : MUSIC_VOL; this.out.connect(AC.destination);
     const buf = AC.createBuffer(1, AC.sampleRate * 0.05, AC.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf; return true;
@@ -143,7 +147,7 @@ const Music = {
   play(name) { if (this.cur === name) return; this.cur = name; this.step = 0; this.nextT = AC ? AC.currentTime + 0.06 : 0; },
   toggle() {
     this.muted = !this.muted; store.set('coinblade.muted', this.muted);
-    if (this.init()) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.8, AC.currentTime, 0.05);
+    if (this.init()) this.out.gain.setTargetAtTime(this.muted ? 0 : MUSIC_VOL, AC.currentTime, 0.05);
     muteBtn.innerHTML = this.muted ? '&#128263;' : '&#128266;';
   },
   tone(f, t, d, type, vol) {
@@ -498,15 +502,40 @@ function updParts(dt) {
 }
 
 // ---------- shop ----------
+// ---------- shop item pixel art (16x16, one char per pixel) ----------
+const ART = {
+  sword: ['..............kk', '.............kWk', '............kWwk', '...........kWwk.', '..........kWwk..', '.........kWwk...', '........kWwk....', '.......kWwk.....', '..kk..kWwk......', '..kgkkWwk.......', '...kgWwk........', '....kgk.........', '...khkgk........', '..khk.kgk.......', '.kpk...kk.......', '.kk.............'],
+  armor: ['................', '..kkkk....kkkk..', '.kAAAAk..kAAAAk.', '.kAWAAAkkAAAAAk.', '.kAWAAAAAAAAAAk.', '.kkAAAAgAAAAAkk.', '..kAAAAgAAAAAk..', '..kAAAgggAAAAk..', '..kAAAAgAAAAAk..', '..kAAAAgAAAAAk..', '..kaaaaaaaaaak..', '..kbbbbgbbbbbk..', '..kAAAAAAAAAAk..', '..kaAAAAAAAAak..', '...kkkkkkkkkk...', '................'],
+  boots: ['................', '....kkkkkk......', '....kBBBBk......', '....kBWBBk..kk..', '....kBWBBk.kwwk.', '....kBBBBkkwwk..', '....kgggggkwk...', '....kBBBBBkk....', '....kBBBBBBkk...', '...kBBBBBBBBBk..', '..kBWBBBBBBBBBk.', '..kBBBBBBBBBBBk.', '..ksssssssssssk.', '...kkkkkkkkkkk..', '................', '................'],
+  heart: ['................', '..kkkk....kkkk..', '.kRRRRk..kRRRRk.', 'kRWWRRRkkRRRRRRk', 'kRWRRRRRRRRRRRRk', 'kRRRRRRRRRRRRRrk', 'kRRRRRRRRRRRRRrk', '.kRRRRRRRRRRRrk.', '..kRRRRRRRRRrk..', '...kRRRRRRRrk...', '....kRRRRRrk....', '.....kRRRrk.....', '......kRrk......', '.......kk.......', '................', '................'],
+  potion: ['......kkkk......', '.....kcccck.....', '......kkkk......', '......kWWk......', '......kWWk......', '.....kWWWWk.....', '....kWWWWWWk....', '...kWPPPPPPWk...', '..kPPWPPPPPPPk..', '..kPWPPPPPPPPk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPppk..', '...kPPPPPPppk...', '....kkkkkkkk....', '................'],
+};
+const TIER = {
+  sword: [{ W: '#f4f6fb', w: '#9aa3b5' }, { W: '#ffffff', w: '#b8c4dc' }, { W: '#d8f2ff', w: '#4a8ad0' }, { W: '#fff6b8', w: '#e0a800' }],
+  armor: [{ A: '#4a8ae0', a: '#2a5aa8' }, { A: '#b07a4a', a: '#6e4526' }, { A: '#c9d0dc', a: '#6a7280' }, { A: '#eef2fa', a: '#9aa3b8' }],
+  boots: [{ B: '#9a6a3a', w: '#ddd' }, { B: '#3a7bd5', w: '#e0f0ff' }, { B: '#e8f4ff', w: '#7fd8ff' }],
+};
+const BASE_PAL = { k: '#120a1c', W: '#ffffff', g: '#ffcc33', h: '#7a4a22', p: '#e0a800', b: '#5a3a1a', s: '#3a2214', R: '#ff3a4a', r: '#b01a2a', P: '#ff4a8a', c: '#a0703a' };
+const GLOW = { sword: '#7fb8ff', armor: '#c0c8ff', boots: '#7fffd4', heart: '#ff7a8a', potion: '#ff7ad0' };
+function itemIcon(kind, tier) {
+  const c = document.createElement('canvas'); c.width = 48; c.height = 48;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(24, 24, 2, 24, 24, 30); g.addColorStop(0, GLOW[kind]); g.addColorStop(0.45, 'rgba(60,40,110,.9)'); g.addColorStop(1, '#120a1c');
+  x.fillStyle = g; x.fillRect(0, 0, 48, 48);
+  x.fillStyle = 'rgba(255,255,255,.85)'; [[6, 7], [40, 10], [8, 39], [41, 38]].forEach(([sx, sy], i) => { if ((i + tier) % 2 === 0) { x.fillRect(sx, sy - 2, 1, 5); x.fillRect(sx - 2, sy, 5, 1); } });
+  const pal = Object.assign({}, BASE_PAL, kind === 'potion' ? { p: '#b0205a' } : {}, (TIER[kind] || [])[tier] || {});
+  ART[kind].forEach((row, py) => [...row].forEach((ch, px) => { const col = pal[ch]; if (ch !== '.' && col) { x.fillStyle = col; x.fillRect(px * 3, py * 3, 3, 3); } }));
+  return c;
+}
 const SWORDS = ['Short Sword', 'Broad Sword', 'Knight Blade', 'Gilded Edge'], ARMORS = ['Cloth Tunic', 'Leather Mail', 'Chain Mail', 'Plate Armor'], BOOTS = ['Sandals', 'Swift Boots', 'Wind Boots'];
 function shopItems() {
   const h = G.hero;
   return [
-    h.sword < 3 ? { name: SWORDS[h.sword + 1], desc: `Sword power ${h.sword + 1} → ${h.sword + 2}, longer reach`, cost: [30, 80, 160][h.sword], buy: () => h.sword++ } : { name: SWORDS[3], desc: 'Your blade is legendary', cost: 0, maxed: true },
-    h.armor < 3 ? { name: ARMORS[h.armor + 1], desc: 'Blocks half a heart more per hit', cost: [25, 70, 150][h.armor], buy: () => h.armor++ } : { name: ARMORS[3], desc: 'Fully armored', cost: 0, maxed: true },
-    h.boots < 2 ? { name: BOOTS[h.boots + 1], desc: 'Run faster and jump higher', cost: [40, 110][h.boots], buy: () => h.boots++ } : { name: BOOTS[2], desc: 'Fast as the wind', cost: 0, maxed: true },
-    h.hearts < 3 ? { name: 'Heart Crystal', desc: 'Adds one heart to your life', cost: 50 * (h.hearts + 1), buy: () => { h.hearts++; h.maxHp += 2; h.hp += 2; } } : { name: 'Heart Crystal', desc: 'Sold out', cost: 0, maxed: true },
-    { name: 'Healing Potion', desc: h.hp < h.maxHp ? 'Restore all hearts' : 'You are at full health', cost: 15, full: h.hp >= h.maxHp, buy: () => { h.hp = h.maxHp; } },
+    h.sword < 3 ? { name: SWORDS[h.sword + 1], desc: `Sword power ${h.sword + 1} → ${h.sword + 2}, longer reach`, icon: ['sword', h.sword + 1], cost: [30, 80, 160][h.sword], buy: () => h.sword++ } : { icon: ['sword', 3], name: SWORDS[3], desc: 'Your blade is legendary', cost: 0, maxed: true },
+    h.armor < 3 ? { name: ARMORS[h.armor + 1], desc: 'Blocks half a heart more per hit', icon: ['armor', h.armor + 1], cost: [25, 70, 150][h.armor], buy: () => h.armor++ } : { icon: ['armor', 3], name: ARMORS[3], desc: 'Fully armored', cost: 0, maxed: true },
+    h.boots < 2 ? { name: BOOTS[h.boots + 1], desc: 'Run faster and jump higher', icon: ['boots', h.boots + 1], cost: [40, 110][h.boots], buy: () => h.boots++ } : { icon: ['boots', 2], name: BOOTS[2], desc: 'Fast as the wind', cost: 0, maxed: true },
+    h.hearts < 3 ? { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Adds one heart to your life', cost: 50 * (h.hearts + 1), buy: () => { h.hearts++; h.maxHp += 2; h.hp += 2; } } : { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Sold out', cost: 0, maxed: true },
+    { icon: ['potion', 0], name: 'Healing Potion', desc: h.hp < h.maxHp ? 'Restore all hearts' : 'You are at full health', cost: 15, full: h.hp >= h.maxHp, buy: () => { h.hp = h.maxHp; } },
   ];
 }
 const shopEl = document.getElementById('shop'), itemsEl = document.getElementById('items');
@@ -517,6 +546,7 @@ function renderShop() {
     const b = document.createElement('button'); b.className = 'item';
     b.disabled = it.maxed || it.full || G.hero.coins < it.cost;
     b.innerHTML = `<span class="k">${i + 1}</span><span class="n">${it.name}<small>${it.desc}</small></span><span class="c">${it.maxed ? 'MAX' : '◉ ' + it.cost}</span>`;
+    b.insertBefore(itemIcon(...it.icon), b.children[1]);
     b.addEventListener('click', () => buyItem(i));
     itemsEl.appendChild(b);
   });
