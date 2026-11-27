@@ -155,13 +155,13 @@ function song(o) {
 const SONGS = {
   meadow: song({ bpm: 138, wave: 'square', vol: 0.032, chords: ['C3', 'F2', 'C3', 'G2', 'C3', 'A2', 'F2', 'C3'],
     lead: 'C5 - E5 - G5 - E5 - F5 - A5 - G5 - - -  E5 - D5 - C5 - D5 - E5 - G5 - D5 - - -  C5 - E5 - G5 - C6 - B5 - A5 - G5 - - -  F5 - E5 - D5 - G4 - C5 - - - . . . .' }),
-  dunes: song({ bpm: 150, wave: 'square', vol: 0.03, chords: ['A2', 'A2', 'F2', 'E2', 'A2', 'D2', 'E2', 'A2'],
+  dunes: song({ bpm: 150, wave: 'square', duty: 12, vol: 0.03, chords: ['A2', 'A2', 'F2', 'E2', 'A2', 'D2', 'E2', 'A2'],
     lead: 'A4 - B4 C5 - B4 A4 - G#4 - A4 - E5 - - -  F5 - E5 - D5 - C5 - B4 - C5 - B4 - - -  A4 - C5 - E5 - A5 - G#5 - F5 - E5 - - -  D5 - C5 - B4 - G#4 - A4 - - - . . . .' }),
-  keep: song({ bpm: 118, wave: 'triangle', vol: 0.07, chords: ['D2', 'D2', 'C2', 'C2', 'Bb1', 'Bb1', 'A1', 'D2'],
+  keep: song({ bpm: 118, wave: 'triangle', vol: 0.04, duty: 50, chords: ['D2', 'D2', 'C2', 'C2', 'Bb1', 'Bb1', 'A1', 'D2'],
     lead: 'D5 - - A4 - - D5 - F5 - E5 - D5 - - -  C5 - - G4 - - C5 - E5 - D5 - C5 - - -  Bb4 - - F4 - - Bb4 - D5 - C5 - Bb4 - A4 -  A4 - C#5 - E5 - G5 - F5 - E5 - D5 - - -' }),
   ember: song({ bpm: 160, wave: 'square', vol: 0.03, drive: true, chords: ['E2', 'E2', 'F2', 'E2', 'C2', 'D2', 'F2', 'E2'],
     lead: 'E5 - F5 - E5 - B4 - C5 - B4 - A4 - B4 -  E5 - F5 - G5 - A5 - G5 - F5 - E5 - - -  C5 - D5 - E5 - C5 - D5 - B4 - C5 - A4 -  B4 - C5 - D5 - F5 - E5 - - - . . . .' }),
-  boss: song({ bpm: 168, wave: 'square', vol: 0.03, drive: true, chords: ['E2', 'E2', 'C2', 'D2'],
+  boss: song({ bpm: 168, wave: 'square', duty: 12, vol: 0.03, drive: true, chords: ['E2', 'E2', 'C2', 'D2'],
     lead: 'E5 . E5 . G5 . E5 . A5 . G5 . F#5 . D5 .  E5 . E5 . B5 . A5 . G5 . F#5 . G5 - F#5 -' }),
 };
 SONGS.title = { ...SONGS.meadow, bpm: 112 };
@@ -174,18 +174,17 @@ const Music = {
   init() {
     if (this.out || !audio()) return !!this.out;
     this.out = AC.createGain(); this.out.gain.value = this.muted ? 0 : MUSIC_VOL; this.out.connect(AC.destination);
-    const buf = AC.createBuffer(1, AC.sampleRate * 0.25, AC.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    this.noise = buf;
-    // overdriven "guitar" bus: oscillators -> distortion -> cabinet low-pass
-    const shaper = AC.createWaveShaper(), k = 30, curve = new Float32Array(1024);
-    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = (1 + k) * x / (1 + k * Math.abs(x)); }
-    shaper.curve = curve; shaper.oversample = '2x';
-    const cab = AC.createBiquadFilter(); cab.type = 'lowpass'; cab.frequency.value = 2600; cab.Q.value = 0.8;
-    const gOut = AC.createGain(); gOut.gain.value = 0.11;
-    this.gtr = AC.createGain(); this.gtr.connect(shaper); shaper.connect(cab); cab.connect(gOut); gOut.connect(this.out);
-    this.bassBus = AC.createBiquadFilter(); this.bassBus.type = 'lowpass'; this.bassBus.frequency.value = 700; this.bassBus.connect(this.out);
-    this.leadBus = AC.createBiquadFilter(); this.leadBus.type = 'lowpass'; this.leadBus.frequency.value = 3800; this.leadBus.connect(this.out);
+    // noise channel: long white noise for kick/snare, a tiny looping buffer for metallic 8-bit hats
+    const mk = n => { const b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; return b; };
+    this.noise = mk(Math.floor(AC.sampleRate * 0.25)); this.metal = mk(93);
+    // pulse-wave voices with classic duty cycles (12.5%, 25%, 50%)
+    const pw = duty => { const N = 48, re = new Float32Array(N), im = new Float32Array(N); for (let n = 1; n < N; n++) re[n] = 2 / (n * Math.PI) * Math.sin(n * Math.PI * duty); return AC.createPeriodicWave(re, im); };
+    this.pulse = { 12: pw(0.125), 25: pw(0.25), 50: pw(0.5) };
+    // light 8-bit crunch: quantise the music bus to coarse steps
+    const pre = AC.createGain(), crush = AC.createWaveShaper(), post = AC.createGain(), curve = new Float32Array(2048);
+    for (let i = 0; i < 2048; i++) curve[i] = Math.round((i / 1024 - 1) * 20) / 20;
+    crush.curve = curve; pre.gain.value = 3; post.gain.value = 0.27;
+    pre.connect(crush); crush.connect(post); post.connect(this.out); this.bus = pre;
     return true;
   },
   play(name) { if (this.cur === name) return; this.cur = name; this.step = 0; this.nextT = AC ? AC.currentTime + 0.06 : 0; },
@@ -194,25 +193,19 @@ const Music = {
     if (this.init()) this.out.gain.setTargetAtTime(this.muted ? 0 : MUSIC_VOL, AC.currentTime, 0.05);
     muteBtn.innerHTML = this.muted ? '&#128263;' : '&#128266;';
   },
-  osc(f, t, d, type, vol, dest, detune = 0) {
+  osc(f, t, d, type, vol, opts = {}) {
     const o = AC.createOscillator(), g = AC.createGain();
-    o.type = type; o.frequency.value = f; o.detune.value = detune;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006);
-    g.gain.setValueAtTime(vol, t + d * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g); g.connect(dest); o.start(t); o.stop(t + d + 0.02);
+    if (this.pulse[type]) o.setPeriodicWave(this.pulse[type]); else o.type = type;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(vol, t); g.gain.setValueAtTime(vol, t + d * 0.85); g.gain.linearRampToValueAtTime(0, t + d); // chip-style: instant on, quick release
+    if (opts.vib && d > 0.22) { const l = AC.createOscillator(), lg = AC.createGain(); l.frequency.value = 6; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * 0.012, t + 0.2); l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + d + 0.02); }
+    o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + d + 0.02);
   },
-  tone(f, t, d, type, vol) { this.osc(f, t, d, type, vol, this.out); },
-  power(f, t, d, vol) { for (const m of [1, 1.4983, 2]) { this.osc(f * m, t, d, 'sawtooth', vol, this.gtr, -7); this.osc(f * m, t, d, 'sawtooth', vol, this.gtr, 7); } },
-  lead(f, t, d, vol) { this.osc(f, t, d, 'square', vol, this.leadBus, -6); this.osc(f, t, d, 'sawtooth', vol * 0.8, this.leadBus, 6); },
-  kick(t, v = 0.17) { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.11); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.17); },
-  snare(t) {
-    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
-    s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.7;
-    g.gain.setValueAtTime(0.13, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    s.connect(f); f.connect(g); g.connect(this.out); s.start(t); s.stop(t + 0.2);
-    this.osc(190, t, 0.08, 'triangle', 0.06, this.out);
-  },
-  hat(t, v = 0.025) { const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = this.noise; f.type = 'highpass'; f.frequency.value = 7500; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04); s.connect(f); f.connect(g); g.connect(this.out); s.start(t); s.stop(t + 0.06); },
+  tone(f, t, d, type, vol) { this.osc(f, t, d, type, vol); },
+  noiseHit(t, buf, type, freq, vol, dur) { const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = buf; s.loop = buf === this.metal; f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f); f.connect(g); g.connect(this.bus); s.start(t); s.stop(t + dur + 0.02); },
+  kick(t, v = 0.16) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.09); g.gain.setValueAtTime(v, t); g.gain.linearRampToValueAtTime(0, t + 0.11); o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + 0.12); this.noiseHit(t, this.noise, 'lowpass', 400, v * 0.5, 0.05); },
+  snare(t) { this.noiseHit(t, this.noise, 'bandpass', 1600, 0.12, 0.12); },
+  hat(t, v = 0.025) { this.noiseHit(t, this.metal, 'highpass', 5000, v, 0.035); },
   tick() {
     if (!this.cur || !this.init()) return;
     const s = SONGS[this.cur], sp = 60 / s.bpm / 4;
@@ -220,21 +213,18 @@ const Music = {
     while (this.nextT < AC.currentTime + 0.12) {
       const i = this.step % s.steps, t = this.nextT, L = s.lead[i], bar = i % 16;
       if (s.rock) {
-        if (L) this.lead(L.f, t, L.len * sp * 0.95, s.vol * 0.9);
         const root = s.roots[i % s.roots.length], bf = root > 100 ? root / 2 : root;
-        if (i % 2 === 0) { // eighth-note power-chord chugs, ringing on each chord change
-          const ring = i % 8 === 0;
-          this.power(bf * 2, t, ring ? sp * 1.9 : sp * 0.8, ring ? 0.05 : 0.035);
-          this.osc(bf, t, sp * 1.7, 'sawtooth', 0.075, this.bassBus);
-        }
+        if (L) this.osc(L.f, t, L.len * sp * 0.92, s.duty || 25, s.vol * 1.1, { vib: true });            // lead: pulse wave + vibrato
+        this.osc(bf * [2, 3, 4, 3][i % 4], t, sp * 0.8, 12, 0.022);                                    // arpeggiated chord on a thin pulse
+        if (i % 2 === 0) this.osc(Math.floor(i / 2) % 2 ? bf * 2 : bf, t, sp * 1.7, 'triangle', 0.15); // octave-bouncing triangle bass
         if (bar === 0 || bar === 8 || bar === 10 || (s.drive && (bar === 3 || bar === 14))) this.kick(t);
         if (bar === 4 || bar === 12) this.snare(t);
         if (i % 2 === 0 || s.drive) this.hat(t, i % 4 === 2 ? 0.03 : 0.018);
       } else {
         const B = s.bass[i % s.bass.length];
-        if (L) this.tone(L.f, t, L.len * sp * 0.95, s.wave, s.vol);
-        if (B) this.tone(B.f, t, sp * 1.6, 'triangle', 0.09);
-        if (i % 8 === 0) this.kick(t, 0.1); else if (i % 4 === 2) this.hat(t);
+        if (L) this.osc(L.f, t, L.len * sp * 0.95, s.wave === 'triangle' ? 50 : 25, s.vol * 0.6, { vib: true });
+        if (B) this.osc(B.f, t, sp * 1.6, 'triangle', 0.1);
+        if (i % 8 === 0) this.kick(t, 0.08); else if (i % 4 === 2) this.hat(t, 0.015);
       }
       this.nextT += sp; this.step++;
     }
