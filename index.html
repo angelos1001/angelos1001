@@ -11,13 +11,15 @@
   canvas{width:min(100vw,calc(100vh*960/544));aspect-ratio:960/544;image-rendering:pixelated;background:#000;display:block}
   #shop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
   #shop.open{display:flex}
-  .shopbox{background:var(--panel);border:4px solid var(--gold);box-shadow:0 0 0 4px #000,0 12px 40px rgba(0,0,0,.6);padding:16px 18px;width:min(560px,100%);max-height:100%;overflow:auto;box-sizing:border-box}
+  .shopbox{background:var(--panel);border:4px solid var(--gold);box-shadow:0 0 0 4px #000,0 12px 40px rgba(0,0,0,.6);padding:16px 18px;width:min(880px,100%);max-height:100%;overflow:auto;box-sizing:border-box}
   .shopbox h2{margin:0 0 2px;color:var(--gold);letter-spacing:2px;font-size:20px}
   .shopbox .purse{margin:0 0 12px;color:var(--dim)}
   .shopbox .purse b{color:var(--gold)}
-  .item{display:flex;gap:10px;align-items:center;background:var(--panel2);border:2px solid #000;padding:5px 10px;margin:5px 0;cursor:pointer;width:100%;color:var(--ink);font:inherit;text-align:left}
+  .item{display:flex;gap:10px;align-items:center;background:var(--panel2);border:2px solid #000;padding:5px 10px;margin:0;cursor:pointer;width:100%;color:var(--ink);font:inherit;text-align:left}
   .item:hover:not(:disabled),.item:focus-visible{border-color:var(--gold);outline:none}
   .item:disabled{opacity:.45;cursor:default}
+  #items{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  @media (max-width:700px){#items{grid-template-columns:1fr}}
   .item .k{background:#000;color:var(--gold);padding:2px 7px;font-weight:bold}
   .item canvas{width:44px;height:44px;flex:none;image-rendering:pixelated;border:2px solid #000;box-shadow:inset 0 0 0 1px rgba(255,204,51,.35)}
   .item:hover:not(:disabled) canvas{animation:bob .6s ease-in-out infinite alternate}
@@ -47,7 +49,7 @@
   <div id="shop" role="dialog" aria-label="Shop">
     <div class="shopbox">
       <h2>&#9876; THE COIN TRADER</h2>
-      <p class="purse">Your purse: <b id="purse">0</b> coins &nbsp;·&nbsp; 1–5 buy · Esc leave</p>
+      <p class="purse">Your purse: <b id="purse">0</b> coins &nbsp;·&nbsp; 1–8 buy · Esc leave</p>
       <div id="items"></div>
       <button id="leave">LEAVE SHOP</button>
     </div>
@@ -59,6 +61,7 @@
       <button data-k="right">&#9654;</button>
     </div>
     <div class="grp">
+      <button data-k="cloak" title="Cloak">&#128123;</button>
       <button data-k="atk" class="big">&#9876;</button>
       <button data-k="jump" class="big">JUMP</button>
     </div>
@@ -105,6 +108,9 @@ const SFX = {
   hurt: () => beep(110, 0.3, 'sawtooth', 0.08, -60),
   bump: () => beep(140, 0.06, 'triangle', 0.1),
   buy: () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.09, 'square', 0.06, 0, i * 0.07)),
+  block: () => { beep(1200, 0.05, 'square', 0.06); beep(700, 0.08, 'square', 0.05, 0, 0.04); },
+  cloak: () => [880, 1175, 1397, 1760].forEach((f, i) => beep(f, 0.12, 'triangle', 0.06, 0, i * 0.05)),
+  love: () => [523, 659, 784, 1047, 988, 1047, 1319].forEach((f, i) => beep(f, 0.18, 'triangle', 0.08, 0, i * 0.16)),
   nope: () => beep(110, 0.15, 'square', 0.05),
   door: () => beep(220, 0.15, 'triangle', 0.08, 200),
   boss: () => [196, 185, 175, 165].forEach((f, i) => beep(f, 0.25, 'sawtooth', 0.06, 0, i * 0.22)),
@@ -139,6 +145,7 @@ const SONGS = {
     lead: 'E5 . E5 . G5 . E5 . A5 . G5 . F#5 . D5 .  E5 . E5 . B5 . A5 . G5 . F#5 . G5 - F#5 -' }),
 };
 SONGS.title = { ...SONGS.meadow, bpm: 112 };
+SONGS.ending = { ...SONGS.meadow, bpm: 92, wave: 'triangle', vol: 0.07 };
 const STAGE_SONGS = ['meadow', 'dunes', 'keep', 'ember'];
 const MUSIC_VOL = 0.35; // kept low so sound effects stand out
 const Music = {
@@ -205,6 +212,7 @@ if (!(wrapEl.requestFullscreen || wrapEl.webkitRequestFullscreen)) fsBtn.style.d
 fsBtn.addEventListener('click', e => { e.stopPropagation(); toggleFS(); fsBtn.blur(); });
 updFS();
 function wantedSong() {
+  if (G.state === 'ending') return 'ending';
   if (G.state === 'title' || G.state === 'win') return 'title';
   if (G.state === 'dead' || G.clearT > 0) return null;
   if (G.boss) return 'boss';
@@ -212,7 +220,7 @@ function wantedSong() {
 }
 
 // ---------- input ----------
-const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'jump', KeyZ: 'jump', KeyK: 'jump', KeyX: 'atk', KeyJ: 'atk', Enter: 'start', KeyP: 'pause', Escape: 'esc' };
+const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'jump', KeyZ: 'jump', KeyK: 'jump', KeyX: 'atk', KeyJ: 'atk', KeyC: 'cloak', KeyL: 'cloak', Enter: 'start', KeyP: 'pause', Escape: 'esc' };
 const down = {}, hit = {};
 const press = a => { if (!down[a]) hit[a] = true; down[a] = true; };
 const release = a => { down[a] = false; };
@@ -221,7 +229,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM' && !e.repeat) { Music.toggle(); return; }
   if (e.code === 'KeyF' && !e.repeat && G.state !== 'shop') { toggleFS(); return; }
   if (G.state === 'shop') {
-    const m = /^Digit([1-5])$/.exec(e.code);
+    const m = /^Digit([1-8])$/.exec(e.code);
     if (m) { buyItem(+m[1] - 1); e.preventDefault(); return; }
     if (e.code === 'Escape' || e.code === 'Backspace') { closeShop(); e.preventDefault(); return; }
     return;
@@ -269,7 +277,7 @@ function genLevel(n) {
     }
     if (x > 16 && R() < 0.2) {
       const g = 2 + Math.floor(R() * (n > 1 ? 2.2 : 1.6));
-      for (let i = 0; i < g; i++) fixedCoins.push({ x: (x + i) * T + 5, y: (h - 3 - (i === 0 || i === g - 1 ? 0 : 1)) * T });
+      for (let i = 0; i < g; i++) fixedCoins.push({ x: (x + i) * T + 3, y: (h - 3 - (i === 0 || i === g - 1 ? 0 : 1)) * T });
       x += g; continue;
     }
     const len = 5 + Math.floor(R() * 8);
@@ -283,7 +291,7 @@ function genLevel(n) {
         const px = s + 1 + Math.floor(R() * Math.max(1, segLen - 4)), pl = 3 + Math.floor(R() * 2);
         for (let i = 0; i < pl; i++) set(px + i, h - 3, 2);
         if (R() < 0.55) set(px + 1, h - 7, 3);
-        else for (let i = 0; i < pl; i++) fixedCoins.push({ x: (px + i) * T + 5, y: (h - 6) * T + 4 });
+        else for (let i = 0; i < pl; i++) fixedCoins.push({ x: (px + i) * T + 3, y: (h - 6) * T + 4 });
       } else if (r < 0.75) { // prize blocks
         const bx = s + 1 + Math.floor(R() * (segLen - 3));
         set(bx, h - 4, 3); if (R() < 0.4) set(bx + 1, h - 4, 2);
@@ -304,7 +312,7 @@ const G = { state: 'title', stage: 1, lvl: null, hero: null, enemies: [], coins:
 const tileAt = (tx, ty) => (tx < 0 || tx >= G.lvl.L || ty < 0 || ty >= ROWS) ? 0 : G.lvl.tiles[ty * G.lvl.L + tx];
 const solid = (tx, ty) => { if (tx < 0 || tx >= G.lvl.L) return true; const t = tileAt(tx, ty); return t === 1 || t === 2 || t === 3 || t === 4 || t === 6; };
 
-function newHero() { return { x: 3 * T, y: 13 * T - 14 * HS, w: 10 * HS, h: 14 * HS, groundY: 13 * T, vx: 0, vy: 0, face: 1, ground: false, atk: 0, swing: 0, inv: 0, kb: 0, hp: 6, maxHp: 6, coins: 0, sword: 0, armor: 0, boots: 0, hearts: 0, safeX: 3 * T, safeY: 13 * T - 14 * HS, walk: 0 }; }
+function newHero() { return { x: 3 * T, y: 13 * T - 14 * HS, w: 10 * HS, h: 14 * HS, groundY: 13 * T, vx: 0, vy: 0, face: 1, ground: false, atk: 0, swing: 0, inv: 0, kb: 0, hp: 6, maxHp: 6, coins: 0, sword: 0, armor: 0, boots: 0, hearts: 0, shield: 0, ring: 0, cloaks: 0, cloak: 0, safeX: 3 * T, safeY: 13 * T - 14 * HS, walk: 0 }; }
 
 function mkEnemy(type, tx, gy) {
   const s = G.stage;
@@ -319,7 +327,7 @@ function mkEnemy(type, tx, gy) {
   if (type === 'boss') Object.assign(e, { w: 30, h: 32, hp: 14 + s * 10, dmg: 4, coins: 40 + s * 20, speed: 36 + s * 6, boss: true, cd: 2, jcd: 2.5 });
   e.w = Math.round(e.w * e.S); e.h = Math.round(e.h * e.S);
   e.maxHp = e.hp; e.x = tx * T; e.y = (type === 'bat' || type === 'ghost' ? gy - 4 : gy) * T - e.h; e.baseY = e.y;
-  if (type === 'boss') e.name = s >= 4 ? 'MAGMA GOLEM' : 'STONE GOLEM';
+  if (type === 'boss') { e.kind = Math.min(s, 4); e.name = ['STONE GOLEM', 'SAND GOLEM', 'FROST GOLEM', 'MAGMA GOLEM'][e.kind - 1]; e.windT = 0; e.dashT = 0; }
   return e;
 }
 
@@ -327,11 +335,12 @@ function startStage(n, fresh) {
   G.stage = n; G.lvl = genLevel(n);
   const old = G.hero;
   G.hero = newHero();
-  if (!fresh && old) for (const k of ['coins', 'sword', 'armor', 'boots', 'hearts', 'maxHp']) G.hero[k] = old[k];
+  if (!fresh && old) for (const k of ['coins', 'sword', 'armor', 'boots', 'hearts', 'maxHp', 'shield', 'ring', 'cloaks']) G.hero[k] = old[k];
   G.hero.hp = G.hero.maxHp;
   G.enemies = G.lvl.ents.map(d => mkEnemy(d.type, d.tx, d.gy));
-  G.coins = G.lvl.fixedCoins.map(c => ({ x: c.x, y: c.y, w: 6, h: 7, v: 1, fixed: true, vx: 0, vy: 0 }));
+  G.coins = G.lvl.fixedCoins.map(c => ({ x: c.x, y: c.y, w: 10, h: 12, v: 1, fixed: true, vx: 0, vy: 0 }));
   G.parts = []; G.shots = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0;
+  G.princess = n >= THEMES.length ? { x: (G.lvl.L - 4) * T, y: 13 * T - 16 * HS, w: 10 * HS, h: 16 * HS, free: false, lift: 0 } : null;
   banner(`STAGE ${n}: ${G.lvl.theme.name}`, 3);
   G.state = 'play';
 }
@@ -372,7 +381,7 @@ function dropCoins(x, y, total, up = -160) {
   while (total > 0) {
     const big = total >= 5 && Math.random() < 0.5, v = big ? 5 : 1;
     total -= v;
-    G.coins.push({ x: x - 3, y, w: big ? 8 : 6, h: big ? 9 : 7, v, vx: (Math.random() - 0.5) * 140, vy: up - Math.random() * 150, life: 10, delay: 0.25 });
+    G.coins.push({ x: x - (big ? 6 : 5), y, w: big ? 13 : 10, h: big ? 15 : 12, v, vx: (Math.random() - 0.5) * 140, vy: up - Math.random() * 150, life: 10, delay: 0.25 });
   }
 }
 function puff(x, y, c, n = 6, sp = 80) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, s = sp * (0.4 + Math.random()); G.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 30, life: 0.5 + Math.random() * 0.3, c, sz: 2 + (Math.random() * 2 | 0) }); } }
@@ -380,9 +389,12 @@ function floatText(x, y, s, c = '#ffcc33', size = 8) { G.parts.push({ x, y, vx: 
 
 // ---------- hero ----------
 function swordBox(h) { const reach = (15 + h.sword * 2) * HS; return { x: h.face > 0 ? h.x + h.w - 4 : h.x - reach + 4, y: h.y - 2, w: reach, h: 13 * HS }; }
-function hurtHero(d, srcX) {
+function shieldFacing(h, srcX) { return h.shield && h.atk <= 0 && Math.sign(srcX - (h.x + h.w / 2)) === h.face; }
+function hurtHero(d, srcX, force) {
   const h = G.hero; if (h.inv > 0 || G.state !== 'play') return;
-  const dmg = Math.max(1, d - h.armor);
+  if (h.cloak > 0 && !force) return;
+  let dmg = Math.max(1, d - h.armor);
+  if (!force && shieldFacing(h, srcX)) { dmg = Math.max(1, dmg - 1); SFX.block(); puff(h.x + (h.face > 0 ? h.w : 0), h.y + h.h / 2, '#8ab4ff', 6, 70); }
   h.hp -= dmg; h.inv = 1.3; h.kb = 0.25; h.vx = (h.x + h.w / 2 < srcX ? -1 : 1) * 140; h.vy = -180;
   SFX.hurt(); G.shake = 0.25; puff(h.x + h.w / 2, h.y + h.h / 2, '#ff5a5a', 8);
   if (h.hp <= 0) { h.hp = 0; G.state = 'dead'; G.deadT = 0; SFX.over(); saveBest(); }
@@ -399,13 +411,15 @@ function updHero(dt) {
   if (tap('atk') && h.atk <= 0) { h.atk = 0.26; h.swing++; SFX.swing(); }
   if (h.atk > 0) h.atk -= dt;
   if (h.inv > 0) h.inv -= dt;
+  if (tap('cloak')) { if (h.cloaks > 0 && h.cloak <= 0) { h.cloaks--; h.cloak = 6; SFX.cloak(); puff(h.x + h.w / 2, h.y + h.h / 2, '#c8b0ff', 14, 90); banner('INVISIBLE!', 1.2); } else SFX.nope(); }
+  if (h.cloak > 0) { h.cloak -= dt; if (h.cloak <= 0) { puff(h.x + h.w / 2, h.y + h.h / 2, '#c8b0ff', 10, 70); SFX.cloak(); } }
   h.vy = Math.min(h.vy + GRAV * dt, 480);
   move(h, dt);
   if (h.ground) h.groundY = h.y + h.h;
   if (h.ground && Math.abs(h.vx) > 10) h.walk += dt * Math.abs(h.vx) / 10;
   if (h.ground && solid(Math.floor(h.x / T), Math.floor((h.y + h.h + 1) / T)) && solid(Math.floor((h.x + h.w) / T), Math.floor((h.y + h.h + 1) / T))) { h.safeX = h.x; h.safeY = h.y; }
   if (h.y > ROWS * T + 10) {
-    h.inv = 0; hurtHero(2, h.x);
+    h.inv = 0; hurtHero(2, h.x, true);
     if (G.state === 'play') { h.x = h.safeX; h.y = h.safeY; h.vx = h.vy = 0; h.inv = 1.5; }
     return;
   }
@@ -414,10 +428,12 @@ function updHero(dt) {
     d.near = cx > d.x + 12 && cx < d.x + 36 && h.y + h.h >= d.y + d.h - 2 && h.ground;
     if (d.near && tap('up')) openShop();
   }
+  const pr = G.princess;
+  if (pr && pr.free && overlap(h, { x: pr.x - 6, y: pr.y, w: pr.w + 12, h: pr.h })) startEnding();
   if (!G.bossOn && h.x > (G.lvl.arenaX + 5) * T) {
     G.bossOn = true;
     for (let y = 0; y < 13; y++) G.lvl.tiles[y * G.lvl.L + G.lvl.arenaX] = 6;
-    G.boss = mkEnemy('boss', G.lvl.L - 6, 13); G.enemies.push(G.boss);
+    G.boss = mkEnemy('boss', G.lvl.L - (G.princess ? 11 : 6), 13); G.enemies.push(G.boss);
     banner(`A ${G.boss.name} AWAKENS!`, 2.5); SFX.boss(); G.shake = 0.5;
   }
 }
@@ -429,38 +445,43 @@ function updEnemies(dt) {
     const e = G.enemies[i];
     if (!e.boss && Math.abs(e.x - h.x) > W) continue;
     e.t += dt; if (e.hurt > 0) e.hurt -= dt;
-    const dx = (h.x + h.w / 2) - (e.x + e.w / 2), dy = (h.y + h.h / 2) - (e.y + e.h / 2);
+    const dx = (h.x + h.w / 2) - (e.x + e.w / 2), dy = (h.y + h.h / 2) - (e.y + e.h / 2), seen = h.cloak <= 0 || e.boss;
     if (e.kb > 0) e.kb -= dt;
     if (e.type === 'bat') {
       if (e.kb <= 0) {
-        if (Math.abs(dx) < 170) { e.vx += Math.sign(dx) * 160 * dt; e.vx = clamp(e.vx, -e.speed, e.speed); e.baseY += clamp(dy, -40, 40) * dt * 0.9; }
+        if (seen && Math.abs(dx) < 170) { e.vx += Math.sign(dx) * 160 * dt; e.vx = clamp(e.vx, -e.speed, e.speed); e.baseY += clamp(dy, -40, 40) * dt * 0.9; }
         else e.vx *= 0.95;
       }
       e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 4) * 10;
     } else if (e.type === 'ghost') {
       e.hidden = e.t % 4 > 2.8; // fades out for a moment: can't hit it, it can't hurt you
       if (e.kb <= 0) {
-        if (Math.abs(dx) < 230) { e.vx += (Math.sign(dx) * e.speed - e.vx) * Math.min(1, dt * 1.5); e.baseY += clamp(dy, -30, 30) * dt * 0.8; }
+        if (seen && Math.abs(dx) < 230) { e.vx += (Math.sign(dx) * e.speed - e.vx) * Math.min(1, dt * 1.5); e.baseY += clamp(dy, -30, 30) * dt * 0.8; }
         else e.vx *= 0.95;
         e.dir = Math.sign(dx) || e.dir;
       }
       e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 2) * 6;
     } else {
       if (e.kb <= 0) {
-        if (e.type === 'knight' && Math.abs(dx) < 140 && Math.abs(dy) < 50) e.dir = Math.sign(dx) || e.dir;
-        if (e.boss) e.dir = Math.sign(dx) || e.dir;
+        if (e.type === 'knight' && seen && Math.abs(dx) < 140 && Math.abs(dy) < 50) e.dir = Math.sign(dx) || e.dir;
+        if (e.boss && !(e.dashT > 0)) e.dir = Math.sign(dx) || e.dir;
         let v = e.speed;
         if (e.type === 'slime') v *= 0.6 + 0.4 * Math.abs(Math.sin(e.t * 5));
         if (e.boss && Math.abs(dx) < 50) v = 0;
+        if (e.boss && e.kind === 2) { // SAND GOLEM: crouches, then dashes across the arena
+          if (e.windT > 0) { v = 0; if ((e.windT -= dt) <= 0) e.dashT = 0.9; }
+          else if (e.dashT > 0) { v = 220; puff(e.x + e.w / 2, e.y + e.h, '#e8c98a', 1, 40); if ((e.dashT -= dt) <= 0) sandBurst(e); }
+          else if ((e.cd -= dt) < 0) { e.cd = 2 + Math.random() * 1.2; e.windT = 0.6; e.dir = Math.sign(dx) || e.dir; v = 0; }
+        }
         if (e.type === 'beetle') { // spots you, rears up, then charges
           e.ccd -= dt;
           if (e.wind > 0) { v = 0; if ((e.wind -= dt) <= 0) e.charge = 1; }
           else if (e.charge > 0) { e.charge -= dt; v = 150 + G.stage * 12; if (Math.random() < 0.3) puff(e.x + e.w / 2, e.y + e.h, '#a98', 1, 20); }
-          else if (e.ccd < 0 && Math.abs(dx) < 130 && Math.abs(dy) < 30) { e.dir = Math.sign(dx) || e.dir; e.wind = 0.4; e.ccd = 1.6; v = 0; }
+          else if (seen && e.ccd < 0 && Math.abs(dx) < 130 && Math.abs(dy) < 30) { e.dir = Math.sign(dx) || e.dir; e.wind = 0.4; e.ccd = 1.6; v = 0; }
         }
         if (e.type === 'spitter') { // rooted plant that lobs seeds
           v = 0; e.dir = Math.sign(dx) || e.dir; e.spit -= dt;
-          if ((e.cd -= dt) < 0 && Math.abs(dx) < 220 && Math.abs(dy) < 90) {
+          if ((e.cd -= dt) < 0 && seen && Math.abs(dx) < 220 && Math.abs(dy) < 90) {
             e.cd = Math.max(1.2, 2.6 - G.stage * 0.3); e.spit = 0.25;
             G.shots.push({ x: e.x + e.w / 2 - 3, y: e.y + 4, w: 6, h: 6, vx: clamp(dx * 1.1, -170, 170), vy: -170, dmg: 2, kind: 'seed' });
           }
@@ -472,19 +493,28 @@ function updEnemies(dt) {
         }
         if (e.type === 'knight' && e.ground && (e.jcd -= dt) < 0 && Math.abs(dx) < 90 && Math.random() < 0.02) { e.vy = -260; e.jcd = 1.6; }
         if (e.boss) {
-          if ((e.jcd -= dt) < 0 && e.ground) { e.vy = -340; e.jcd = 1.8 + Math.random() * 1.5; }
-          if ((e.cd -= dt) < 0) {
-            e.cd = Math.max(0.9, 2 - G.stage * 0.3) + Math.random() * 0.6;
-            const n = G.stage >= 3 ? 2 : 1;
-            for (let k = 0; k < n; k++) G.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + 10, w: 8, h: 8, vx: e.dir * (70 + Math.random() * 70 + k * 40), vy: -230 - Math.random() * 60, dmg: 3, kind: G.stage >= 4 ? 'fire' : 'rock' });
+          const k = e.kind;
+          if (k !== 2 && (e.jcd -= dt) < 0 && e.ground) { e.vy = k === 3 ? -380 : -340; e.jcd = 1.8 + Math.random() * 1.5; }
+          if ((k === 1 || k === 4) && (e.cd -= dt) < 0) { // STONE lobs rocks, MAGMA lobs fireball spreads
+            e.cd = (k === 4 ? 1.3 : 1.8) + Math.random() * 0.6;
+            const n = k === 4 ? 3 : 1;
+            for (let j = 0; j < n; j++) G.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + 10, w: 8, h: 8, vx: e.dir * (70 + Math.random() * 40 + j * 45), vy: -230 - Math.random() * 60, dmg: 3, kind: k === 4 ? 'fire' : 'rock' });
           }
-          if (e.ground && e.prevAir) { G.shake = 0.15; puff(e.x + e.w / 2, e.y + e.h, '#bba', 6); }
+          if (k === 3 && (e.cd -= dt) < 0) { // FROST: icicles drop from the sky around you (watch for the sparkle)
+            e.cd = 2.3 + Math.random() * 0.8;
+            for (let j = -1; j <= 1; j++) G.shots.push({ x: clamp(h.x + h.w / 2 - 4 + j * 40, G.lvl.arenaX * T + 18, (G.lvl.L - 1) * T - 10), y: -16, w: 8, h: 16, vx: 0, vy: 0, g: 650, dmg: 3, kind: 'ice', wait: 0.7 + (j + 1) * 0.2 });
+          }
+          if (e.ground && e.prevAir) {
+            G.shake = 0.15; puff(e.x + e.w / 2, e.y + e.h, k === 3 ? '#e8f8ff' : '#bba', 6);
+            if (k === 4) for (const d of [-1, 1]) G.shots.push({ x: e.x + e.w / 2 - 5 + d * 20, y: e.y + e.h - 14, w: 10, h: 14, vx: d * 140, vy: 0, g: 0, life: 2.6, dmg: 3, kind: 'flame' });
+            if (k === 3) for (const d of [-1, 1]) G.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + e.h - 10, w: 8, h: 8, vx: d * 120, vy: -120, dmg: 2, kind: 'shard' });
+          }
           e.prevAir = !e.ground;
         }
       }
       e.vy = Math.min(e.vy + GRAV * dt, 480);
       move(e, dt);
-      if (e.hitWall && e.kb <= 0) { e.dir *= -1; e.charge = 0; }
+      if (e.hitWall && e.kb <= 0) { e.dir *= -1; e.charge = 0; if (e.dashT > 0) { e.dashT = 0; G.shake = 0.3; sandBurst(e); } }
     }
     if (e.y > ROWS * T + 40) { G.enemies.splice(i, 1); continue; }
     if (sb && !e.hidden && e.lastSwing !== h.swing && overlap(sb, e)) {
@@ -496,11 +526,25 @@ function updEnemies(dt) {
     if (!e.hidden && overlap(h, e)) hurtHero(e.dmg, e.x + e.w / 2);
   }
 }
+function sandBurst(e) {
+  for (const d of [-1, 1]) for (let j = 0; j < 2; j++) G.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + e.h - 14, w: 8, h: 8, vx: d * (110 + j * 70), vy: -90 - j * 60, g: 400, dmg: 3, kind: 'sand' });
+  SFX.hit();
+}
+function startEnding() {
+  const h = G.hero, pr = G.princess;
+  G.state = 'ending'; G.deadT = 0; G.shots = []; G.enemies = [];
+  h.vx = h.vy = 0; h.atk = 0; h.cloak = 0; h.inv = 0; h.face = 1; h.x = pr.x - h.w - 4; h.y = pr.y + pr.h - h.h;
+  saveBest(); SFX.love();
+}
 function killEnemy(e) {
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
   SFX.kill(); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
   dropCoins(cx, cy - 4, e.coins, e.boss ? -260 : -160);
-  if (e.boss) { G.clearT = 4; G.boss = null; G.shake = 0.6; SFX.clear(); banner('STAGE CLEAR!', 4); }
+  if (e.boss) {
+    G.boss = null; G.shake = 0.6; SFX.clear(); G.shots = [];
+    if (G.princess) { G.princess.free = true; banner('THE PRINCESS IS FREE! GO TO HER!', 4); }
+    else { G.clearT = 4; banner('STAGE CLEAR!', 4); }
+  }
 }
 
 // Coin value is rolled on pickup: the higher you are above where you jumped from, the bigger it can be (max 65).
@@ -527,12 +571,13 @@ function updCoins(dt) {
       if (c.delay > 0) continue;
     }
     const dx = h.x + h.w / 2 - (c.x + c.w / 2), dy = h.y + h.h / 2 - (c.y + c.h / 2);
-    if (!c.fixed && c.ground && dx * dx + dy * dy < 22 * 22) { c.x += dx * dt * 6; c.y += dy * dt * 6; }
+    const mr = h.ring ? 90 : 22;
+    if (!c.fixed && (c.ground || h.ring) && dx * dx + dy * dy < mr * mr) { c.x += dx * dt * (h.ring ? 4 : 6); c.y += dy * dt * (h.ring ? 4 : 6); }
     if (overlap(h, c)) {
       const v = coinValue(h, c.v >= 5);
       h.coins += v; G.total += v; v >= 20 ? SFX.big() : SFX.coin();
-      floatText(c.x + 3, c.y, '+' + v, v >= 50 ? '#ff5a3a' : v >= 20 ? '#ff9e2c' : '#ffcc33', v >= 20 ? 11 : 8);
-      puff(c.x + 3, c.y + 3, '#ffe27a', v >= 20 ? 10 : 3, v >= 20 ? 90 : 40);
+      floatText(c.x + c.w / 2, c.y, '+' + v, v >= 50 ? '#ff5a3a' : v >= 20 ? '#ff9e2c' : '#ffcc33', v >= 20 ? 11 : 8);
+      puff(c.x + c.w / 2, c.y + c.h / 2, '#ffe27a', v >= 20 ? 10 : 3, v >= 20 ? 90 : 40);
       G.coins.splice(i, 1);
     }
   }
@@ -541,18 +586,20 @@ function updShots(dt) {
   const h = G.hero, sb = h.atk > 0.03 && h.atk < 0.22 ? swordBox(h) : null;
   for (let i = G.shots.length - 1; i >= 0; i--) {
     const s = G.shots[i];
-    s.vy += 600 * dt; s.x += s.vx * dt; s.y += s.vy * dt;
-    let dead = solid(Math.floor((s.x + 4) / T), Math.floor((s.y + 4) / T)) || s.y > ROWS * T;
+    if (s.wait > 0) { s.wait -= dt; continue; } // telegraphed: not active yet
+    s.vy += (s.g ?? 600) * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+    let dead = solid(Math.floor((s.x + s.w / 2) / T), Math.floor((s.y + s.h / 2) / T)) || s.y > ROWS * T || (s.life !== undefined && (s.life -= dt) <= 0);
     if (!dead && sb && overlap(sb, s)) { dead = true; dropCoins(s.x + 4, s.y, 1); SFX.hit(); }
+    else if (!dead && h.cloak <= 0 && overlap(h, s) && s.vx && Math.sign(s.vx) === -h.face && shieldFacing(h, s.x + s.w / 2)) { dead = true; SFX.block(); puff(s.x + 4, s.y + 4, '#8ab4ff', 8, 80); }
     else if (!dead && overlap(h, s)) { hurtHero(s.dmg, s.x + 4); dead = true; }
-    if (dead) { puff(s.x + 4, s.y + 4, s.kind === 'seed' ? '#9cff5a' : s.kind === 'fire' ? '#ff8a2a' : '#9a8f80', 6); G.shots.splice(i, 1); }
+    if (dead) { puff(s.x + s.w / 2, s.y + s.h / 2, { seed: '#9cff5a', fire: '#ff8a2a', flame: '#ff8a2a', ice: '#e8f8ff', shard: '#bfe8ff', sand: '#e8c98a' }[s.kind] || '#9a8f80', 6); G.shots.splice(i, 1); }
   }
 }
 function updParts(dt) {
   for (let i = G.parts.length - 1; i >= 0; i--) {
     const p = G.parts[i]; p.life -= dt;
     if (p.life <= 0) { G.parts.splice(i, 1); continue; }
-    p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text) p.vy += 300 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text && !p.heart) p.vy += 300 * dt;
   }
 }
 
@@ -563,6 +610,9 @@ const ART = {
   armor: ['................', '..kkkk....kkkk..', '.kAAAAk..kAAAAk.', '.kAWAAAkkAAAAAk.', '.kAWAAAAAAAAAAk.', '.kkAAAAgAAAAAkk.', '..kAAAAgAAAAAk..', '..kAAAgggAAAAk..', '..kAAAAgAAAAAk..', '..kAAAAgAAAAAk..', '..kaaaaaaaaaak..', '..kbbbbgbbbbbk..', '..kAAAAAAAAAAk..', '..kaAAAAAAAAak..', '...kkkkkkkkkk...', '................'],
   boots: ['................', '....kkkkkk......', '....kBBBBk......', '....kBWBBk..kk..', '....kBWBBk.kwwk.', '....kBBBBkkwwk..', '....kgggggkwk...', '....kBBBBBkk....', '....kBBBBBBkk...', '...kBBBBBBBBBk..', '..kBWBBBBBBBBBk.', '..kBBBBBBBBBBBk.', '..ksssssssssssk.', '...kkkkkkkkkkk..', '................', '................'],
   heart: ['................', '..kkkk....kkkk..', '.kRRRRk..kRRRRk.', 'kRWWRRRkkRRRRRRk', 'kRWRRRRRRRRRRRRk', 'kRRRRRRRRRRRRRrk', 'kRRRRRRRRRRRRRrk', '.kRRRRRRRRRRRrk.', '..kRRRRRRRRRrk..', '...kRRRRRRRrk...', '....kRRRRRrk....', '.....kRRRrk.....', '......kRrk......', '.......kk.......', '................', '................'],
+  shield: ['................', '..kkkkkkkkkkkk..', '..kSSSSggSSSSk..', '..kSWSSggSSSSk..', '..kSWSSggSSSSk..', '..kSSSSggSSSSk..', '..kggggggggggk..', '..kggggggggggk..', '..kSSSSggSSSSk..', '...kSSSggSSSk...', '...kSSSggSSSk...', '....kSSggSSk....', '.....kSggSk.....', '......kggk......', '.......kk.......', '................'],
+  cloak: ['......kkkk......', '.....kQQQQk.....', '....kQQQQQQk....', '....kQkkkkQk....', '...kQk.ee.kQk...', '...kQk....kQk...', '..kQQQkkkkQQQk..', '..kQQQQQQQQQQk..', '.kQQqQQQQQQqQQk.', '.kQQqQQQQQQqQQk.', '.kQqQQQQQQQQqQk.', 'kQQqQQQQQQQQqQQk', 'kQqQQQQQQQQQQqQk', 'kQQQQQQQQQQQQQQk', '.kkkkkkkkkkkkkk.', '................'],
+  ring: ['................', '......kkkk......', '.....kDDDDk.....', '....kDWDDDDk....', '.....kDDDDk.....', '......kkkk......', '.....kggggk.....', '....kgk..kgk....', '...kgk....kgk...', '...kgk....kgk...', '...kgk....kgk...', '....kgk..kgk....', '.....kggggk.....', '......kkkk......', '................', '................'],
   potion: ['......kkkk......', '.....kcccck.....', '......kkkk......', '......kWWk......', '......kWWk......', '.....kWWWWk.....', '....kWWWWWWk....', '...kWPPPPPPWk...', '..kPPWPPPPPPPk..', '..kPWPPPPPPPPk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPppk..', '...kPPPPPPppk...', '....kkkkkkkk....', '................'],
 };
 const TIER = {
@@ -570,8 +620,8 @@ const TIER = {
   armor: [{ A: '#4a8ae0', a: '#2a5aa8' }, { A: '#b07a4a', a: '#6e4526' }, { A: '#c9d0dc', a: '#6a7280' }, { A: '#eef2fa', a: '#9aa3b8' }],
   boots: [{ B: '#9a6a3a', w: '#ddd' }, { B: '#3a7bd5', w: '#e0f0ff' }, { B: '#e8f4ff', w: '#7fd8ff' }],
 };
-const BASE_PAL = { k: '#120a1c', W: '#ffffff', g: '#ffcc33', h: '#7a4a22', p: '#e0a800', b: '#5a3a1a', s: '#3a2214', R: '#ff3a4a', r: '#b01a2a', P: '#ff4a8a', c: '#a0703a' };
-const GLOW = { sword: '#7fb8ff', armor: '#c0c8ff', boots: '#7fffd4', heart: '#ff7a8a', potion: '#ff7ad0' };
+const BASE_PAL = { k: '#120a1c', W: '#ffffff', g: '#ffcc33', h: '#7a4a22', p: '#e0a800', b: '#5a3a1a', s: '#3a2214', R: '#ff3a4a', r: '#b01a2a', P: '#ff4a8a', c: '#a0703a', S: '#3a6ad8', Q: '#6a4ab8', q: '#3a2470', e: '#7fffd4', D: '#ff4a6a' };
+const GLOW = { sword: '#7fb8ff', armor: '#c0c8ff', boots: '#7fffd4', heart: '#ff7a8a', potion: '#ff7ad0', shield: '#8ab4ff', cloak: '#b08aff', ring: '#ffd27a' };
 function itemIcon(kind, tier) {
   const c = document.createElement('canvas'); c.width = 48; c.height = 48;
   const x = c.getContext('2d');
@@ -590,6 +640,9 @@ function shopItems() {
     h.armor < 3 ? { name: ARMORS[h.armor + 1], desc: 'Blocks half a heart more per hit', icon: ['armor', h.armor + 1], cost: [25, 70, 150][h.armor], buy: () => h.armor++ } : { icon: ['armor', 3], name: ARMORS[3], desc: 'Fully armored', cost: 0, maxed: true },
     h.boots < 2 ? { name: BOOTS[h.boots + 1], desc: 'Run faster and jump higher', icon: ['boots', h.boots + 1], cost: [40, 110][h.boots], buy: () => h.boots++ } : { icon: ['boots', 2], name: BOOTS[2], desc: 'Fast as the wind', cost: 0, maxed: true },
     h.hearts < 3 ? { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Adds one heart to your life', cost: 50 * (h.hearts + 1), buy: () => { h.hearts++; h.maxHp += 2; h.hp += 2; } } : { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Sold out', cost: 0, maxed: true },
+    !h.shield ? { icon: ['shield', 0], name: "Knight's Shield", desc: 'Blocks shots from the front, softens frontal hits', cost: 60, buy: () => { h.shield = 1; } } : { icon: ['shield', 0], name: "Knight's Shield", desc: 'Equipped', cost: 0, maxed: true },
+    { icon: ['cloak', 0], name: 'Cloak of Invisibility', desc: h.cloaks < 3 ? `Press C to vanish for 6s · you carry ${h.cloaks}/3` : 'You carry 3/3 cloaks', cost: 35, full: h.cloaks >= 3, buy: () => { h.cloaks++; } },
+    !h.ring ? { icon: ['ring', 0], name: 'Coin Magnet Ring', desc: 'Pulls loose coins toward you', cost: 45, buy: () => { h.ring = 1; } } : { icon: ['ring', 0], name: 'Coin Magnet Ring', desc: 'Equipped', cost: 0, maxed: true },
     { icon: ['potion', 0], name: 'Healing Potion', desc: h.hp < h.maxHp ? 'Restore all hearts' : 'You are at full health', cost: 15, full: h.hp >= h.maxHp, buy: () => { h.hp = h.maxHp; } },
   ];
 }
@@ -621,6 +674,13 @@ function update(dt) {
   if (G.msgT > 0) G.msgT -= dt;
   if (G.shake > 0) G.shake -= dt;
   if (G.state === 'title') { G.cam = (G.t * 30) % ((G.lvl.L - 40) * T); if (tap('start') || tap('jump') || tap('atk')) newGame(); return; }
+  if (G.state === 'ending') {
+    G.deadT += dt; updParts(dt); updCoins(dt);
+    if (G.princess.lift < 60) G.princess.lift += dt * 60;
+    if (Math.random() < dt * 7) { const pr = G.princess; G.parts.push({ x: pr.x - 4 + (Math.random() - 0.5) * 50, y: pr.y + 10, vx: (Math.random() - 0.5) * 20, vy: -30 - Math.random() * 30, life: 2.2, heart: true }); }
+    if (G.deadT > 6 && (tap('start') || tap('jump') || tap('atk'))) newGame();
+    return;
+  }
   if (G.state === 'dead' || G.state === 'win') { G.deadT += dt; updParts(dt); if (G.deadT > 1 && (tap('start') || tap('jump') || tap('atk'))) newGame(); return; }
   if (G.state === 'pause') { if (tap('pause') || tap('esc') || tap('start')) G.state = 'play'; return; }
   if (G.state !== 'play') return;
@@ -628,6 +688,7 @@ function update(dt) {
   updHero(dt);
   if (G.state !== 'play') return;
   updEnemies(dt); updCoins(dt); updShots(dt); updParts(dt);
+  if (G.princess && G.princess.free && G.princess.lift < 60) G.princess.lift += dt * 40;
   const h = G.hero, maxCam = G.lvl.L * T - W;
   let target = h.x + h.w / 2 - W / 2 + h.face * 30;
   if (G.bossOn) target = G.lvl.arenaX * T;
@@ -701,11 +762,15 @@ function drawCoin(c, cam) {
   const x = c.x - cam, y = c.y + (c.fixed ? Math.sin(G.t * 4 + c.x) * 1.5 : 0);
   const spin = Math.abs(Math.sin(G.t * 5 + c.x * 0.1)), w = Math.max(2, Math.round(c.w * spin));
   const ox = x + (c.w - w) / 2;
-  R(ox, y, w, c.h, '#8a5a00'); R(ox + (w > 3 ? 1 : 0), y + 1, Math.max(1, w - 2), c.h - 2, c.v >= 5 ? '#ff9e2c' : '#ffcc33');
-  if (w > 4) R(ox + 2, y + 2, 1, c.h - 4, '#fff3a8');
+  const gold = c.v >= 5 ? '#ff9e2c' : '#ffcc33', deep = c.v >= 5 ? '#d06a10' : '#e0a000';
+  R(ox, y + 1, w, c.h - 2, '#7a4a00'); if (w > 2) R(ox + 1, y, w - 2, c.h, '#7a4a00');
+  if (w > 2) R(ox + 1, y + 1, w - 2, c.h - 2, gold);
+  if (w > 6) { R(ox + 3, y + 3, w - 6, c.h - 6, deep); R(ox + 4, y + 4, w - 8, c.h - 8, gold); }
+  if (w > 4) { R(ox + 2, y + 2, 1, c.h - 5, '#fff6c0'); R(ox + 2, y + 2, 2, 1, '#fff6c0'); }
 }
 function drawHero(cam) {
   const h = G.hero; if (h.inv > 0 && Math.floor(G.t * 20) % 2 && G.state === 'play') return;
+  if (h.cloak > 0) ctx.globalAlpha = h.cloak < 1.5 && Math.floor(G.t * 10) % 2 ? 0.6 : 0.28;
   const x = Math.round(h.x - cam), y = Math.round(h.y), f = h.face;
   const P = (dx, dy, w, hh, c) => R(f > 0 ? x + dx * HS : x + h.w - (dx + w) * HS, y + dy * HS, w * HS, hh * HS, c);
   const step = h.ground && Math.abs(h.vx) > 10 ? Math.floor(h.walk) % 2 : 0;
@@ -724,7 +789,8 @@ function drawHero(cam) {
       if (p < 0.75) { ctx.globalAlpha = 0.5; const sb = swordBox(h); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); const cx = (f > 0 ? h.x + h.w : h.x) - cam; ctx.arc(cx, y + 7 * HS, sb.w - 4, f > 0 ? -1.2 : Math.PI - 0.4, f > 0 ? 0.4 : Math.PI + 1.2); ctx.stroke(); ctx.globalAlpha = 1; }
     }
   } else { P(8, 7, 2, 2, '#f5c89a'); P(8, 9, 1, 1, '#8a5a00'); P(8, 1, 1, 7, blade); P(7, 8, 3, 1, '#8a5a00'); }
-  if (h.armor >= 1) { const sh = h.atk > 0 ? -1 : 0; P(-1 + sh, 6, 3, 5, '#7a4a22'); P(-1 + sh, 7, 1, 3, '#ffcc33'); }
+  if (h.shield) { const sh = h.atk > 0 ? -1 : 0; P(-2 + sh, 5, 4, 7, '#120a1c'); P(-1 + sh, 6, 3, 5, '#3a6ad8'); P(0 + sh, 6, 1, 5, '#ffcc33'); P(-1 + sh, 8, 3, 1, '#ffcc33'); }
+  ctx.globalAlpha = 1;
 }
 function drawEnemy(e, cam) {
   const x = Math.round(e.x - cam), y = Math.round(e.y), fl = e.hurt > 0;
@@ -763,15 +829,40 @@ function drawEnemy(e, cam) {
     P(6, 4, 2, 3, '#2a2a5a'); P(9, 4, 2, 3, '#2a2a5a'); P(7, 8, 3, 1, '#2a2a5a'); P(2, 2, 2, 1, '#ffffff');
     ctx.globalAlpha = 1;
   } else if (e.type === 'boss') {
-    const magma = e.name === 'MAGMA GOLEM';
-    const c1 = magma ? '#5a2a20' : '#8d8577', c2 = magma ? '#3a1a14' : '#6b6458', c3 = magma ? '#ff7a2a' : '#a9a291';
-    P(2, 6, 26, 20, c1); P(4, 0, 20, 10, c1); P(4, 0, 20, 2, c3); P(6, 10, 18, 2, c2);
-    P(15, 3, 4, 3, '#ff6a1a'); P(8, 3, 4, 3, '#ff6a1a'); if (Math.sin(G.t * 8) > 0) { P(16, 4, 2, 1, '#ffe27a'); P(9, 4, 2, 1, '#ffe27a'); }
+    const k = e.kind, magma = k === 4;
+    const PAL = [null, ['#8d8577', '#6b6458', '#a9a291', '#4bd1c8', '#ff6a1a'], ['#d9b26a', '#a8813f', '#f2d89a', '#3aa0ff', '#ff3a3a'], ['#8fd0f0', '#4a8ab8', '#e8f8ff', '#ffffff', '#2a5aff'], ['#5a2a20', '#3a1a14', '#ff7a2a', '#ffcc33', '#ff6a1a']][k];
+    const [c1, c2, c3, gem, eye] = PAL, crouch = e.windT > 0 ? 2 : 0;
+    if (k === 1) { P(4, -1, 7, 2, '#5f8a3a'); P(18, -1, 5, 2, '#5f8a3a'); }
+    if (k === 2) { P(1, -4, 4, 5, c3); P(25, -4, 4, 5, c3); }
+    if (k === 3) { P(6, -5, 3, 5, c3); P(13, -8, 4, 8, '#ffffff'); P(21, -5, 3, 5, c3); }
+    if (magma && Math.floor(G.t * 8) % 2) { P(8, -3, 2, 3, '#ffcc33'); P(19, -4, 2, 4, '#ffcc33'); }
+    P(2, 6 + crouch, 26, 20 - crouch, c1); P(4, crouch, 20, 10, c1); P(4, crouch, 20, 2, c3); P(6, 10 + crouch, 18, 2, c2);
+    if (k === 2) { P(2, 18, 26, 2, c2); P(2, 22, 26, 1, c2); }
+    P(15, 3 + crouch, 4, 3, eye); P(8, 3 + crouch, 4, 3, eye); if (Math.sin(G.t * 8) > 0) { P(16, 4, 2, 1, '#ffe27a'); P(9, 4, 2, 1, '#ffe27a'); }
     P(0, 10, 5, 12, c2); P(25, 10, 5, 12, c2); P(4, 26, 8, 6, c2); P(18, 26, 8, 6, c2);
-    const gem = magma ? '#ffcc33' : '#4bd1c8';
     P(10, 14, 3, 3, gem); P(17, 18, 2, 2, gem); P(12, 20, 2, 2, c2); if (magma) { P(6, 22, 1, 4, gem); P(22, 8, 1, 5, gem); }
   }
   if (!e.boss && e.maxHp > 1 && e.hp < e.maxHp) { R(x, y - 6, e.w, 3, '#000'); R(x, y - 6, Math.max(1, e.w * e.hp / e.maxHp), 3, '#ff4a4a'); }
+}
+function drawPrincess(pr, cam) {
+  const x = Math.round(pr.x - cam), happy = G.state === 'ending', hop = happy ? -Math.abs(Math.sin(G.t * 5)) * 6 : 0, y = Math.round(pr.y + hop);
+  const P = (dx, dy, w, h, c) => R(x + pr.w - (dx + w) * HS, y + dy * HS, w * HS, h * HS, c); // faces left, toward the hero
+  const crown = '#ffcc33', hair = '#ffd84a', skin = '#f5c89a', dress = '#ff7ab8', dark = '#d04a90';
+  P(2, -3, 6, 1, crown); P(2, -4, 1, 1, crown); P(4, -5, 2, 2, crown); P(7, -4, 1, 1, crown); P(4, -4, 2, 1, '#ff3a6a');
+  P(1, -2, 8, 3, hair); P(1, 1, 2, 7, hair); P(7, 1, 2, 7, hair);
+  P(2, 0, 6, 5, skin); P(3, 2, 1, 1, '#000'); P(6, 2, 1, 1, '#000'); P(2, 3, 1, 1, '#ff9ab0'); P(7, 3, 1, 1, '#ff9ab0'); P(4, 4, 2, 1, '#d04a6a');
+  P(3, 5, 4, 4, dress); P(3, 8, 4, 1, '#fff'); P(2, 9, 6, 3, dress); P(1, 12, 8, 4, dress); P(1, 15, 8, 1, dark); P(3, 10, 1, 5, dark);
+  const wave = happy || (!pr.free && Math.floor(G.t * 3) % 2);
+  if (wave) { P(8, 1, 1, 5, skin); P(8, 0, 2, 1, skin); } else P(8, 6, 1, 3, skin);
+  P(1, 6, 1, 3, skin);
+  // cage
+  const cx = x - 6, cw = pr.w + 12, top = Math.round(pr.y) - 16, ch = pr.h + 16, lift = Math.min(pr.lift, ch + 4);
+  if (lift < ch + 4) {
+    R(cx, top - lift, cw, 3, '#3a3a4a');
+    for (let bx = 0; bx <= cw - 2; bx += 6) R(cx + bx, top - lift, 2, ch, '#6a6a80');
+    R(cx, top + ch - 3 - lift, cw, 2, '#3a3a4a');
+  }
+  if (!pr.free && G.state === 'play' && Math.floor(G.t * 2) % 2) text('HELP!', x + pr.w / 2, top - 14, 8, '#ff9ab8', 'center');
 }
 function drawHeart(x, y, fill) {
   const shape = [[1, 0, 2], [5, 0, 2], [0, 1, 8], [0, 2, 8], [0, 3, 8], [1, 4, 6], [2, 5, 4], [3, 6, 2]];
@@ -783,7 +874,10 @@ function drawHeart(x, y, fill) {
 function drawHUD() {
   const h = G.hero;
   for (let i = 0; i < h.maxHp / 2; i++) drawHeart(8 + i * 11, 8, clamp((h.hp - i * 2) / 2, 0, 1));
-  R(8, 22, 6, 8, '#8a5a00'); R(9, 23, 4, 6, '#ffcc33'); text('× ' + h.coins, 18, 22, 9, '#ffcc33');
+  R(8, 21, 10, 12, '#7a4a00'); R(9, 22, 8, 10, '#ffcc33'); R(11, 24, 4, 6, '#e0a000'); R(10, 23, 1, 7, '#fff6c0'); text('× ' + h.coins, 22, 22, 10, '#ffcc33');
+  const gear = [h.shield ? 'SHIELD' : '', h.ring ? 'RING' : '', h.cloaks ? `CLOAK×${h.cloaks} (C)` : ''].filter(Boolean).join('  ');
+  if (gear) text(gear, W - 8, 28, 7, '#c8b0ff', 'right');
+  if (h.cloak > 0) { text('INVISIBLE', 8, 38, 7, '#c8b0ff'); R(8, 48, 50, 3, '#000'); R(8, 48, 50 * h.cloak / 6, 3, '#b08aff'); }
   text(`STAGE ${G.stage}`, W - 8, 7, 8, '#fff', 'right');
   text(`SWD ${h.sword + 1}  ARM ${h.armor}  BTS ${h.boots}`, W - 8, 18, 7, '#e8e0ff', 'right');
   if (G.boss) {
@@ -819,22 +913,32 @@ function draw() {
     for (const s of G.shots) {
       const x = s.x - cam;
       if (s.kind === 'seed') { R(x, s.y, 6, 6, '#000'); R(x + 1, s.y + 1, 4, 4, '#9cff5a'); R(x + 1, s.y + 1, 2, 1, '#eaffc0'); }
+      else if (s.kind === 'ice') {
+        if (s.wait > 0) { if (Math.floor(G.t * 12) % 2) { R(x + 2, 2, 4, 4, '#ffffff'); R(x, 3, 8, 2, '#bfe8ff'); } }
+        else { R(x, s.y, 8, 6, '#e8f8ff'); R(x + 1, s.y + 6, 6, 5, '#bfe8ff'); R(x + 2, s.y + 11, 4, 3, '#8fd0f0'); R(x + 3, s.y + 14, 2, 2, '#4a8ab8'); R(x + 1, s.y + 1, 1, 8, '#fff'); }
+      }
+      else if (s.kind === 'shard') { R(x, s.y + 2, 8, 4, '#8fd0f0'); R(x + 2, s.y, 4, 8, '#e8f8ff'); }
+      else if (s.kind === 'sand') { R(x, s.y, 8, 8, '#7a5a2a'); R(x + 1, s.y + 1, 6, 6, '#e8c98a'); R(x + 2, s.y + 2, 2, 2, '#fff0c8'); }
+      else if (s.kind === 'flame') { const fl = Math.floor(G.t * 16) % 2; R(x, s.y + 4, 10, 10, '#ff4a12'); R(x + 2 - fl, s.y + fl * 2, 6, 8, '#ff9a2a'); R(x + 3, s.y + 6, 4, 6, '#ffe27a'); }
       else if (s.kind === 'fire') { R(x - 1, s.y - 1, 10, 10, 'rgba(255,120,30,.45)'); R(x, s.y, 8, 8, '#ff5a1a'); R(x + 2, s.y + 2, 4, 4, '#ffd04a'); }
       else { R(x, s.y, 8, 8, '#000'); R(x + 1, s.y + 1, 6, 6, '#8d8577'); R(x + 2, s.y + 2, 2, 2, '#a9a291'); }
     }
+    if (G.princess) drawPrincess(G.princess, cam);
     drawHero(cam);
   }
   for (const p of G.parts) {
     ctx.globalAlpha = Math.min(1, p.life * 2);
-    if (p.text) text(p.text, p.x - cam, p.y, p.size || 8, p.c, 'center'); else R(p.x - cam, p.y, p.sz, p.sz, p.c);
+    if (p.heart) drawHeart(Math.round(p.x - cam), Math.round(p.y), 1);
+    else if (p.text) text(p.text, p.x - cam, p.y, p.size || 8, p.c, 'center'); else R(p.x - cam, p.y, p.sz, p.sz, p.c);
   }
   ctx.globalAlpha = 1; ctx.restore();
   if (G.state === 'title') {
     R(0, 0, W, H, 'rgba(10,6,24,.45)');
     text('COINBLADE', W / 2, 40, 34, '#ffcc33', 'center'); text('QUEST', W / 2, 76, 24, '#fff', 'center');
-    text('Jump high to grab coins: the higher you are, the more they are worth (up to 65)!', W / 2, 112, 8, '#e8e0ff', 'center');
+    text('Defeat four golems and rescue the princess!', W / 2, 106, 9, '#ffb0d0', 'center');
+    text('Jump high to grab coins: the higher you are, the more they are worth (up to 65)!', W / 2, 120, 8, '#e8e0ff', 'center');
     const touch = matchMedia('(pointer:coarse)').matches;
-    const lines = touch ? ['Use the on-screen buttons', '▲ at a SHOP door to trade coins'] : ['← → move   Z / SPACE jump   X attack', '↑ SHOP door   P pause   M music   F fullscreen'];
+    const lines = touch ? ['Use the on-screen buttons', '▲ at a SHOP door to trade coins'] : ['← → move   Z / SPACE jump   X attack   C cloak', '↑ SHOP door   P pause   M music   F fullscreen'];
     lines.forEach((l, i) => text(l, W / 2, 140 + i * 14, 8, '#fff', 'center'));
     if (Math.floor(G.t * 2) % 2) text(touch ? 'TAP TO START' : 'PRESS ENTER TO START', W / 2, 188, 11, '#ffcc33', 'center');
     if (G.best) text(`BEST HAUL: ${G.best} COINS`, W / 2, 214, 8, '#ffe27a', 'center');
@@ -842,6 +946,15 @@ function draw() {
   }
   drawHUD();
   if (G.state === 'pause') overlay('PAUSED', [['Press P to resume']]);
+  if (G.state === 'ending') {
+    const t = G.deadT;
+    R(0, 36, W, 104, 'rgba(10,6,24,.55)');
+    if (t > 0.8) text('THE PRINCESS IS SAVED!', W / 2, 44, 18, '#ffcc33', 'center');
+    if (t > 2.2) text('With a purse full of coins and a heart full of love,', W / 2, 72, 9, '#fff', 'center');
+    if (t > 3.4) text('they lived happily ever after.', W / 2, 86, 9, '#ffb0d0', 'center');
+    if (t > 5) { text('THE END', W / 2, 104, 14, '#ffe27a', 'center'); text(`Total coins collected: ${G.total}  ·  Best haul: ${G.best}`, W / 2, 124, 8, '#ffcc33', 'center'); }
+    if (t > 6 && Math.floor(G.t * 2) % 2) text('Press Enter / tap to play again', W / 2, 150, 9, '#fff', 'center');
+  }
   if (G.state === 'dead') overlay('GAME OVER', [[`Stage ${G.stage} · ${G.total} coins collected`], [`Best haul: ${G.best} coins`, '#ffe27a'], ['Press Enter / tap to try again', '#ffcc33']], '#ff5a5a');
   if (G.state === 'win') overlay('VICTORY!', [['The golems are vanquished and the realm is safe.'], [`Total coins collected: ${G.total}`, '#ffcc33', 11], [`Best haul: ${G.best} coins`, '#ffe27a'], ['Press Enter / tap to play again']]);
 }
