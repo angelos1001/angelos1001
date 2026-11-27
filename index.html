@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Coinblade Quest</title>
+<title>My Little Sword Adventure</title>
 <style>
   :root{--bg:#120d1f;--panel:#1f1733;--panel2:#2b2147;--ink:#f6ecd0;--dim:#a99fc0;--gold:#ffcc33;--accent:#e2574c;--ok:#5fd17a}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Courier New",ui-monospace,monospace;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -1038,7 +1038,7 @@ function draw() {
   if (G.state === 'scores' || G.state === 'name') { drawScores(); return; }
   if (G.state === 'title') {
     R(0, 0, W, H, 'rgba(10,6,24,.45)');
-    text('COINBLADE', W / 2, 40, 34, '#ffcc33', 'center'); text('QUEST', W / 2, 76, 24, '#fff', 'center');
+    text('MY LITTLE', W / 2, 36, 18, '#fff', 'center'); text('SWORD ADVENTURE', W / 2, 58, 30, '#ffcc33', 'center');
     text('Defeat four golems and rescue the princess!', W / 2, 106, 9, '#ffb0d0', 'center');
     text('Jump high to grab coins: the higher you are, the more they are worth (up to 65)!', W / 2, 120, 8, '#e8e0ff', 'center');
     const touch = matchMedia('(pointer:coarse)').matches;
