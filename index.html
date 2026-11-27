@@ -319,7 +319,8 @@ const THEMES = [
 // ---------- level generation ----------
 function genLevel(n) {
   const R = rng(n * 7919 + 1337);
-  const L = 190 + n * 40, arenaX = L - 30;
+  const L = 190 + n * 40, arenaX = L - 30, MID = 30;
+  let midX = 0;
   const tiles = new Uint8Array(L * ROWS);
   const ents = [], doors = [], fixedCoins = [];
   const set = (x, y, t) => { if (x >= 0 && x < L && y >= 0 && y < ROWS) tiles[y * L + x] = t; };
@@ -330,6 +331,10 @@ function genLevel(n) {
   for (; x < 12; x++) col(x, h);
   let nextShop = 28 + Math.floor(R() * 8);
   while (x < arenaX - 2) {
+    if (!midX && x >= Math.floor(arenaX / 2)) { // flat arena for the mid-stage wyvern fight
+      for (let i = 0; i < MID; i++) col(x + i, 13);
+      midX = x; x += MID; h = 13; nextShop = Math.max(nextShop, x + 6); continue;
+    }
     if (x >= nextShop) {
       for (let i = 0; i < 9; i++) col(x + i, h);
       doors.push({ x: (x + 3) * T, y: (h - 3) * T, w: 48, h: 48 });
@@ -364,7 +369,7 @@ function genLevel(n) {
   }
   for (; x < L; x++) col(x, 13);
   for (let y = 0; y < ROWS; y++) set(L - 1, y, 6);
-  return { n, L, arenaX, tiles, ents, doors, fixedCoins, theme: THEMES[(n - 1) % THEMES.length] };
+  return { n, L, arenaX, midX, tiles, ents, doors, fixedCoins, theme: THEMES[(n - 1) % THEMES.length] };
 }
 
 // ---------- state ----------
@@ -377,16 +382,18 @@ function newHero() { return { x: 3 * T, y: 13 * T - 14 * HS, w: 10 * HS, h: 14 *
 function mkEnemy(type, tx, gy) {
   const s = G.stage;
   const e = { type, vx: 0, vy: 0, dir: -1, hurt: 0, kb: 0, lastSwing: -1, t: Math.random() * 6, ground: false };
-  e.S = type === 'boss' ? 1.6 : HS;
+  e.S = type === 'boss' || type === 'wyvern' ? 1.6 : HS;
   if (type === 'slime') Object.assign(e, { w: 12, h: 9, hp: s > 1 ? 2 : 1, dmg: 2, coins: 2 + s, speed: 26 + s * 5 });
   if (type === 'bat') Object.assign(e, { w: 12, h: 8, hp: 1 + (s > 2 ? 1 : 0), dmg: 2, coins: 3 + s, speed: 50 + s * 6, fly: true });
   if (type === 'knight') Object.assign(e, { w: 11, h: 16, hp: 2 + s * 2, dmg: 3, coins: 7 + s * 2, speed: 32 + s * 4, jcd: 1 });
   if (type === 'beetle') Object.assign(e, { w: 13, h: 8, hp: 1 + Math.ceil(s / 2), dmg: 2, coins: 4 + s, speed: 28 + s * 4, wind: 0, charge: 0, ccd: 0.5 });
   if (type === 'spitter') Object.assign(e, { w: 10, h: 14, hp: 2 + s, dmg: 2, coins: 6 + s, speed: 0, cd: 1.2, spit: 0 });
   if (type === 'ghost') Object.assign(e, { w: 12, h: 13, hp: 2 + s, dmg: 3, coins: 8 + s * 2, speed: 30 + s * 5, fly: true });
+  if (type === 'wyvern') Object.assign(e, { w: 26, h: 18, hp: 10 + s * 6, dmg: 3, coins: 30 + s * 12, speed: 0, boss: true, mini: true, fly: true, cd: 2, mode: 'hover', windT: 0, spit: 0 });
   if (type === 'boss') Object.assign(e, { w: 30, h: 32, hp: 14 + s * 10, dmg: 4, coins: 40 + s * 20, speed: 36 + s * 6, boss: true, cd: 2, jcd: 2.5 });
   e.w = Math.round(e.w * e.S); e.h = Math.round(e.h * e.S);
   e.maxHp = e.hp; e.x = tx * T; e.y = (type === 'bat' || type === 'ghost' ? gy - 4 : gy) * T - e.h; e.baseY = e.y;
+  if (type === 'wyvern') { e.kind = Math.min(s, 4); e.name = ['MOSS WYVERN', 'DUNE WYVERN', 'SHADOW WYVERN', 'EMBER WYVERN'][e.kind - 1]; e.y = -40; }
   if (type === 'boss') { e.kind = Math.min(s, 4); e.name = ['STONE GOLEM', 'SAND GOLEM', 'FROST GOLEM', 'MAGMA GOLEM'][e.kind - 1]; e.windT = 0; e.dashT = 0; }
   return e;
 }
@@ -399,7 +406,7 @@ function startStage(n, fresh) {
   G.hero.hp = G.hero.maxHp;
   G.enemies = G.lvl.ents.map(d => mkEnemy(d.type, d.tx, d.gy));
   G.coins = G.lvl.fixedCoins.map(c => ({ x: c.x, y: c.y, w: 14, h: 16, v: 1, fixed: true, vx: 0, vy: 0 }));
-  G.parts = []; G.shots = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0;
+  G.parts = []; G.shots = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0; G.midDone = false; G.arenaX = 0;
   G.princess = n >= THEMES.length ? { x: (G.lvl.L - 4) * T, y: 13 * T - 16 * HS, w: 10 * HS, h: 16 * HS, free: false, lift: 0 } : null;
   banner(`STAGE ${n}: ${G.lvl.theme.name}`, 3);
   G.state = 'play';
@@ -504,8 +511,15 @@ function updHero(dt) {
   }
   const pr = G.princess;
   if (pr && pr.free && overlap(h, { x: pr.x - 6, y: pr.y, w: pr.w + 12, h: pr.h })) startEnding();
+  const mx = G.lvl.midX;
+  if (!G.bossOn && !G.midDone && mx && h.x > (mx + 5) * T && h.x < (mx + 25) * T) {
+    G.bossOn = true; G.arenaX = mx;
+    for (let y = 0; y < 13; y++) { G.lvl.tiles[y * G.lvl.L + mx] = 6; G.lvl.tiles[y * G.lvl.L + mx + 29] = 6; }
+    G.boss = mkEnemy('wyvern', mx + 20, 13); G.enemies.push(G.boss);
+    banner(`A ${G.boss.name} SWOOPS IN!`, 2.5); SFX.boss(); G.shake = 0.4;
+  }
   if (!G.bossOn && h.x > (G.lvl.arenaX + 5) * T) {
-    G.bossOn = true;
+    G.bossOn = true; G.arenaX = G.lvl.arenaX;
     for (let y = 0; y < 13; y++) G.lvl.tiles[y * G.lvl.L + G.lvl.arenaX] = 6;
     G.boss = mkEnemy('boss', G.lvl.L - (G.princess ? 11 : 6), 13); G.enemies.push(G.boss);
     banner(`A ${G.boss.name} AWAKENS!`, 2.5); SFX.boss(); G.shake = 0.5;
@@ -527,6 +541,34 @@ function updEnemies(dt) {
         else e.vx *= 0.95;
       }
       e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 4) * 10;
+    } else if (e.type === 'wyvern') {
+      const ax = G.arenaX * T, minX = ax + 24, maxX = ax + 29 * T - e.w - 24, hoverY = 13 * T - 110, groundY = 13 * T - e.h - 2;
+      const shotKind = ['seed', 'sand', 'shard', 'fire'][e.kind - 1];
+      e.spit -= dt;
+      if (e.mode !== 'dive') e.dir = Math.sign(dx) || e.dir;
+      if (e.mode === 'hover') { // circle above the arena, then dive or breathe
+        const tx = (minX + maxX) / 2 + Math.sin(e.t * 0.7) * (maxX - minX) / 2;
+        e.x += (tx - e.x) * Math.min(1, dt * 1.4); e.y += (hoverY + Math.sin(e.t * 3) * 6 - e.y) * Math.min(1, dt * 2.5);
+        if ((e.cd -= dt) < 0) {
+          if (Math.random() < 0.5) { e.mode = 'dive'; e.windT = 0.45; e.tx = clamp(h.x + h.w / 2 - e.w / 2, minX, maxX); e.dir = Math.sign(e.tx - e.x) || e.dir; SFX.hurt(); }
+          else {
+            e.spit = 0.35; e.cd = 1.6 + Math.random() * 0.8;
+            const mxp = e.x + (e.dir > 0 ? e.w : 0), myp = e.y + e.h * 0.4, ddx = h.x + h.w / 2 - mxp, ddy = h.y + h.h / 2 - myp, d = Math.hypot(ddx, ddy) || 1;
+            const n = e.kind >= 3 ? 5 : 3;
+            for (let j = 0; j < n; j++) { const a = Math.atan2(ddy, ddx) + (j - (n - 1) / 2) * 0.22; G.shots.push({ x: mxp - 4, y: myp - 4, w: 8, h: 8, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, g: 120, dmg: 3, kind: shotKind }); }
+          }
+        }
+      } else if (e.mode === 'dive') { // shakes, then swoops down at where you were standing
+        if (e.windT > 0) { e.windT -= dt; e.x += Math.sin(e.t * 60) * 0.8; }
+        else {
+          const vx = e.tx - e.x, vy = groundY - e.y, d = Math.hypot(vx, vy);
+          if (d < 8) { e.mode = 'rise'; G.shake = 0.2; puff(e.x + e.w / 2, e.y + e.h, '#ccb', 8); }
+          else { const sp = 300 * dt; e.x += vx / d * Math.min(sp, d); e.y += vy / d * Math.min(sp, d); }
+        }
+      } else { // rise back up
+        e.y -= 120 * dt; if (e.y <= hoverY) { e.mode = 'hover'; e.cd = 1.2 + Math.random() * 1.2; }
+      }
+      e.x = clamp(e.x, minX - 10, maxX + 10);
     } else if (e.type === 'ghost') {
       e.hidden = e.t % 4 > 2.8; // fades out for a moment: can't hit it, it can't hurt you
       if (e.kb <= 0) {
@@ -576,7 +618,7 @@ function updEnemies(dt) {
           }
           if (k === 3 && (e.cd -= dt) < 0) { // FROST: icicles drop from the sky around you (watch for the sparkle)
             e.cd = 2.3 + Math.random() * 0.8;
-            for (let j = -1; j <= 1; j++) G.shots.push({ x: clamp(h.x + h.w / 2 - 4 + j * 40, G.lvl.arenaX * T + 18, (G.lvl.L - 1) * T - 10), y: -16, w: 8, h: 16, vx: 0, vy: 0, g: 650, dmg: 3, kind: 'ice', wait: 0.7 + (j + 1) * 0.2 });
+            for (let j = -1; j <= 1; j++) G.shots.push({ x: clamp(h.x + h.w / 2 - 4 + j * 40, G.arenaX * T + 18, (G.lvl.L - 1) * T - 10), y: -16, w: 8, h: 16, vx: 0, vy: 0, g: 650, dmg: 3, kind: 'ice', wait: 0.7 + (j + 1) * 0.2 });
           }
           if (e.ground && e.prevAir) {
             G.shake = 0.15; puff(e.x + e.w / 2, e.y + e.h, k === 3 ? '#e8f8ff' : '#bba', 6);
@@ -612,9 +654,13 @@ function startEnding() {
 }
 function killEnemy(e) {
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
-  SFX.kill(); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
+  SFX.kill(); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff', wyvern: '#ffb04a' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
   dropCoins(cx, cy - 4, e.coins, e.boss ? -260 : -160);
-  if (e.boss) {
+  if (e.mini) { // mid-stage boss: open the arena walls and carry on
+    G.boss = null; G.bossOn = false; G.midDone = true; G.shake = 0.5; SFX.clear(); G.shots = [];
+    for (let y = 0; y < 13; y++) { G.lvl.tiles[y * G.lvl.L + G.arenaX] = 0; G.lvl.tiles[y * G.lvl.L + G.arenaX + 29] = 0; }
+    banner(`${e.name} DEFEATED! ONWARD!`, 3);
+  } else if (e.boss) {
     G.boss = null; G.shake = 0.6; SFX.clear(); G.shots = [];
     if (G.princess) { G.princess.free = true; banner('THE PRINCESS IS FREE! GO TO HER!', 4); }
     else { G.clearT = 4; banner('STAGE CLEAR!', 4); }
@@ -767,7 +813,7 @@ function update(dt) {
   if (G.princess && G.princess.free && G.princess.lift < 60) G.princess.lift += dt * 40;
   const h = G.hero, maxCam = G.lvl.L * T - W;
   let target = h.x + h.w / 2 - W / 2 + h.face * 30;
-  if (G.bossOn) target = G.lvl.arenaX * T;
+  if (G.bossOn) target = G.arenaX * T;
   G.cam += (clamp(target, 0, maxCam) - G.cam) * Math.min(1, dt * 5);
   if (G.clearT > 0) {
     G.clearT -= dt;
@@ -913,6 +959,16 @@ function drawEnemy(e, cam) {
     P(0, 10, 3, 2 + wv, '#eef4ff'); P(4, 10, 4, 3 - wv, '#eef4ff'); P(9, 10, 3, 2 + wv, '#eef4ff');
     P(6, 4, 2, 3, '#2a2a5a'); P(9, 4, 2, 3, '#2a2a5a'); P(7, 8, 3, 1, '#2a2a5a'); P(2, 2, 2, 1, '#ffffff');
     ctx.globalAlpha = 1;
+  } else if (e.type === 'wyvern') {
+    const [b, dk, belly, eye] = [null, ['#4a9a4a', '#2f6a32', '#a8e070', '#ffe27a'], ['#c8a060', '#8a6a3a', '#f0d8a0', '#ff3a3a'], ['#8a7ad0', '#5a4aa0', '#d8ccff', '#ff4aff'], ['#c8401a', '#6a1a0a', '#ffb04a', '#ffe27a']][e.kind];
+    const up = Math.floor(e.t * (e.mode === 'dive' ? 16 : 8)) % 2;
+    if (up) { P(7, -2, 10, 6, dk); P(9, -6, 8, 4, dk); P(11, -9, 5, 3, dk); P(10, -5, 1, 7, belly); P(14, -7, 1, 9, belly); }
+    P(0, 8, 6, 3, dk); P(-3, 6, 4, 3, dk); P(-4, 5, 2, 2, belly);
+    P(5, 5, 13, 9, b); P(7, 10, 10, 4, belly); P(8, 6, 2, 1, belly); P(12, 6, 2, 1, belly);
+    P(17, 3, 4, 6, b); P(19, 1, 7, 6, b); P(25, 3, 3, 3, b); P(21, 2, 2, 2, eye); P(19, -1, 2, 2, belly); P(22, -1, 2, 2, belly);
+    if (e.spit > 0) { P(24, 6, 4, 2, '#300'); P(27, 5, 2, 4, '#ffcc4a'); } else P(25, 6, 3, 1, dk);
+    P(8, 14, 3, 4, dk); P(14, 14, 3, 4, dk); P(7, 17, 2, 1, belly); P(13, 17, 2, 1, belly);
+    if (!up) { P(6, 9, 11, 4, dk); P(8, 13, 8, 3, dk); P(10, 16, 4, 2, dk); }
   } else if (e.type === 'boss') {
     const k = e.kind, magma = k === 4;
     const PAL = [null, ['#8d8577', '#6b6458', '#a9a291', '#4bd1c8', '#ff6a1a'], ['#d9b26a', '#a8813f', '#f2d89a', '#3aa0ff', '#ff3a3a'], ['#8fd0f0', '#4a8ab8', '#e8f8ff', '#ffffff', '#2a5aff'], ['#5a2a20', '#3a1a14', '#ff7a2a', '#ffcc33', '#ff6a1a']][k];
