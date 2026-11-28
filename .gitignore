@@ -1,0 +1,8 @@
+# Android build tools (downloaded by build-android.sh) and intermediates
+android/.tools/
+android/build/
+# Signing key: never commit it. Keep a safe backup elsewhere.
+android/upload-keystore.jks
+android/upload-keystore-info.txt
+*.jks
+*.keystore

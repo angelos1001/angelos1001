@@ -1333,6 +1333,21 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 window.__G = G;
+// pause + silence when the tab/app goes to the background
+function appPause() { if (G.state === 'play') G.state = 'pause'; try { AC && AC.suspend(); } catch (e) {} }
+function appResume() { try { AC && AC.resume(); } catch (e) {} }
+document.addEventListener('visibilitychange', () => document.hidden ? appPause() : appResume());
+// hooks used by the Android app wrapper
+const IN_APP = /[?&]app=android/.test(location.search);
+window.__appPause = appPause; window.__appResume = appResume;
+window.__appBack = () => {
+  if (G.state === 'play') { G.state = 'pause'; return 'paused'; }
+  if (G.state === 'pause') { G.state = 'play'; return 'resumed'; }
+  if (G.state === 'shop') { closeShop(); return 'closed'; }
+  if (G.state === 'scores') { G.state = 'title'; return 'title'; }
+  return 'exit';
+};
+if (IN_APP) fsBtn.style.display = 'none'; // the app is already fullscreen
 // installable / offline when served over http(s); opening the file directly still works
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 })();
