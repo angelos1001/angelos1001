@@ -8,7 +8,8 @@ the princess!
 HOW TO START
 ------------
 Just open index.html in any modern browser (Chrome, Edge, Firefox, Safari).
-No install or internet needed. Keep the "icons" folder next to it.
+No install or internet needed. Keep the "icons" and "music" folders next to it.
+Music credits: see CREDITS.md (all tracks are CC0 / public domain).
 
 PLAY IT AS AN APP (phone, tablet or computer)
 ---------------------------------------------
@@ -28,6 +29,8 @@ CONTROLS
   Up (W)                 enter a SHOP door
   C                      cloak of invisibility
   P                      pause          M  music on/off
+  N                      switch music: CC0 soundtrack / classic chiptune
+                         (on touch screens: pause, then tap the screen)
   F                      fullscreen     H  high scores (title screen)
 On touch screens, on-screen buttons appear.
 

@@ -201,6 +201,7 @@ const SONGS = {
 };
 SONGS.title = { ...SONGS.meadow, bpm: 112 };
 SONGS.ending = { ...SONGS.meadow, bpm: 92, wave: 'triangle', vol: 0.07, rock: false }; // gentle, no guitars
+SONGS.miniboss = SONGS.boss;
 const STAGE_SONGS = ['meadow', 'dunes', 'keep', 'ember'];
 const MUSIC_VOL = 0.35; // kept low so sound effects stand out
 const Music = {
@@ -383,12 +384,52 @@ function syncButtons() {
   const ic = G.state === 'pause' ? '&#9654;' : '&#10074;&#10074;';
   if (pauseBtn.dataset.ic !== ic) { pauseBtn.innerHTML = ic; pauseBtn.dataset.ic = ic; }
 }
+// ---------- CC0 soundtrack (see CREDITS.md); the chip music above is the fallback & the 'classic' style ----------
+const TRACK_FOR = { title: 'title', meadow: 'meadow', dunes: 'dunes', keep: 'keep', ember: 'volcano', miniboss: 'wyvern', boss: 'golem', ending: 'ending' };
+const TRACK_GAIN = 0.55;
+const Tracks = {
+  style: store.get('coinblade.musicStyle', 'tracks'), raw: {}, buf: {}, failed: {}, requested: {}, decoding: {}, cur: null, src: null, g: null, waitSince: 0,
+  request(n) { // each track is a small script (base64 MP3) so it also loads from file:// and inside the Android app
+    if (this.requested[n]) return; this.requested[n] = true;
+    const sc = document.createElement('script'); sc.src = `music/${n}.js`; sc.async = true;
+    sc.onerror = () => { this.failed[n] = true; }; document.head.appendChild(sc);
+  },
+  decode(n) {
+    if (this.decoding[n] || !this.raw[n] || !AC) return; this.decoding[n] = true;
+    const bin = atob(this.raw[n]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    delete this.raw[n];
+    AC.decodeAudioData(u8.buffer, ab => { // find where the sound really starts/ends so the loop is seamless
+      const d = ab.getChannelData(0); let a = 0, b = d.length - 1; while (a < b && Math.abs(d[a]) < 0.002) a++; while (b > a && Math.abs(d[b]) < 0.002) b--;
+      this.buf[n] = { ab, ls: a / ab.sampleRate, le: (b + 1) / ab.sampleRate };
+    }, () => { this.failed[n] = true; });
+  },
+  fadeOut() { if (this.src) { const s = this.src, g = this.g; g.gain.setTargetAtTime(0, AC.currentTime, 0.25); s.stop(AC.currentTime + 1.5); } this.src = this.g = this.cur = null; },
+  // returns true when the soundtrack handles this song (or is about to), false to use the chip music
+  update(song) {
+    if (this.style !== 'tracks' || !song || !TRACK_FOR[song]) { if (AC && this.cur) this.fadeOut(); return false; }
+    const n = TRACK_FOR[song];
+    this.request(n); if (song === 'title') this.request('meadow');
+    if (this.failed[n] || !AC || !Music.init()) return false;
+    this.decode(n);
+    if (!this.buf[n]) { if (this.cur && this.cur !== n) this.fadeOut(); if (!this.waitSince) this.waitSince = performance.now(); return performance.now() - this.waitSince < 4000; }
+    this.waitSince = 0;
+    if (this.cur === n) return true;
+    this.fadeOut();
+    const { ab, ls, le } = this.buf[n], src = AC.createBufferSource(), g = AC.createGain();
+    src.buffer = ab; src.loop = true; src.loopStart = ls; src.loopEnd = le;
+    g.gain.setValueAtTime(0, AC.currentTime); g.gain.linearRampToValueAtTime(TRACK_GAIN, AC.currentTime + 0.8);
+    src.connect(g); g.connect(Music.out); src.start(AC.currentTime + 0.02, ls);
+    this.src = src; this.g = g; this.cur = n; return true;
+  },
+  toggleStyle() { this.style = this.style === 'tracks' ? 'chip' : 'tracks'; store.set('coinblade.musicStyle', this.style); banner(this.style === 'tracks' ? 'MUSIC: SOUNDTRACK' : 'MUSIC: CLASSIC CHIP', 1.5); },
+};
+window.MLSA_TRACK = (n, b64) => { Tracks.raw[n] = b64; };
 function wantedSong() {
   if (G.state === 'ending') return 'ending';
   if (G.state === 'scores' || G.state === 'name') return 'title';
   if (G.state === 'title' || G.state === 'win') return 'title';
   if (G.state === 'dead' || G.clearT > 0) return null;
-  if (G.boss) return 'boss';
+  if (G.boss) return G.boss.mini ? 'miniboss' : 'boss';
   return STAGE_SONGS[(G.stage - 1) % STAGE_SONGS.length];
 }
 
@@ -402,6 +443,7 @@ addEventListener('keydown', e => {
   if (G.state === 'name') { if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); submitName(); } return; } // typing a name
   if (e.code === 'KeyH' && !e.repeat && (G.state === 'title' || G.state === 'scores')) { toggleScores(); return; }
   if (e.code === 'KeyM' && !e.repeat) { Music.toggle(); return; }
+  if (e.code === 'KeyN' && !e.repeat) { Tracks.toggleStyle(); return; }
   if (e.code === 'KeyF' && !e.repeat && G.state !== 'shop') { toggleFS(); return; }
   if (G.state === 'shop') {
     const m = /^Digit([1-8])$/.exec(e.code);
@@ -419,7 +461,7 @@ document.querySelectorAll('#touch button').forEach(b => {
   b.addEventListener('pointerdown', e => { e.preventDefault(); audio(); b.setPointerCapture(e.pointerId); press(k); });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, () => release(k)));
 });
-cv.addEventListener('pointerdown', () => { audio(); if (G.state !== 'play') press('start'); setTimeout(() => release('start'), 50); });
+cv.addEventListener('pointerdown', () => { audio(); if (G.state === 'pause') { Tracks.toggleStyle(); return; } if (G.state !== 'play') press('start'); setTimeout(() => release('start'), 50); });
 // stop text selection, long-press menus, double-tap zoom and pinch zoom from interfering with play
 ['selectstart', 'contextmenu', 'dragstart', 'gesturestart', 'dblclick'].forEach(ev => document.addEventListener(ev, e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); }, { passive: false }));
 document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('#shop')) e.preventDefault(); }, { passive: false });
@@ -1453,14 +1495,14 @@ function draw() {
     text('Defeat four golems and rescue the princess!', W / 2, 106, 9, '#ffb0d0', 'center');
     text('Jump high to grab coins: the higher you are, the more they are worth (up to 65)!', W / 2, 120, 8, '#e8e0ff', 'center');
     const touch = matchMedia('(pointer:coarse)').matches;
-    const lines = touch ? ['Use the on-screen buttons', '▲ at a SHOP door to trade coins'] : ['← → move   Z / SPACE jump   X attack   ↓ shield   C cloak', '↑ SHOP door   P pause   M music   F fullscreen   H scores'];
+    const lines = touch ? ['Use the on-screen buttons', '▲ at a SHOP door to trade coins'] : ['← → move   Z / SPACE jump   X attack   ↓ shield   C cloak', '↑ SHOP door   P pause   M music   N music style   F fullscreen   H scores'];
     lines.forEach((l, i) => text(l, W / 2, 140 + i * 14, 8, '#fff', 'center'));
     if (Math.floor(G.t * 2) % 2) text(touch ? 'TAP TO START' : 'PRESS ENTER TO START', W / 2, 188, 11, '#ffcc33', 'center');
     if (SCORES.length) text(`TOP HERO: ${SCORES[0].n} · ${SCORES[0].c} COINS   · press H or the trophy for scores`, W / 2, 214, 8, '#ffe27a', 'center');
     return;
   }
   drawHUD();
-  if (G.state === 'pause') overlay('PAUSED', [['Press P or the ▶ button to resume']]);
+  if (G.state === 'pause') overlay('PAUSED', [['Press P or the ▶ button to resume'], [`Music: ${Tracks.style === 'tracks' ? 'Soundtrack' : 'Classic chip'}  (press N or tap here to switch)`, '#c8b0ff', 8]]);
   if (G.state === 'ending') {
     const t = G.deadT;
     R(0, 36, W, 104, 'rgba(10,6,24,.55)');
@@ -1568,14 +1610,14 @@ function frame(now) {
   // drop the heaviest effect (colour grading) on slow devices
   G.avgDt = (G.avgDt || 0.016) * 0.97 + dt * 0.03; if (G.avgDt > 0.026 && G.t > 3) G.lowFx = true;
   update(dt); draw(); syncButtons();
-  Music.play(wantedSong());
+  { const song = wantedSong(); Music.play(Tracks.update(song) ? null : song); }
   if (G.state !== 'pause') Music.tick();
   audioScene();
   for (const k in hit) hit[k] = false;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__G = G;
+window.__G = G; window.__Tracks = Tracks;
 // pause + silence when the tab/app goes to the background
 function appPause() { if (G.state === 'play') G.state = 'pause'; try { AC && AC.suspend(); } catch (e) {} }
 function appResume() { try { AC && AC.resume(); } catch (e) {} }
