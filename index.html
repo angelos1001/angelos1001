@@ -110,10 +110,36 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ==
 let AC = null;
 function audio() {
   try {
-    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); audioGraph(); }
     if (AC.state === 'suspended') AC.resume();
   } catch (e) {}
   return AC;
+}
+// Mixing graph: sfx / music / ambience buses -> shared convolution reverb "room" -> compressor -> speakers
+const AX = { ready: false };
+function audioGraph() {
+  if (AX.ready || !AC) return AX.ready;
+  try {
+    const comp = AC.createDynamicsCompressor(); comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 3.5; comp.connect(AC.destination);
+    const len = Math.floor(AC.sampleRate * 2.4), ir = AC.createBuffer(2, len, AC.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    const rev = AC.createConvolver(); rev.buffer = ir; rev.connect(comp);
+    const bus = (send) => { const g = AC.createGain(), s = AC.createGain(); s.gain.value = send; g.connect(comp); g.connect(s); s.connect(rev); return [g, s]; };
+    const [sfx, sfxSend] = bus(0.15);
+    const muffle = AC.createBiquadFilter(); muffle.type = 'lowpass'; muffle.frequency.value = 18000; muffle.Q.value = 0.7;
+    const [music, musicSend] = bus(0.12); muffle.connect(music);
+    const [amb, ambSend] = bus(0.35); amb.gain.value = 0;
+    Object.assign(AX, { ready: true, comp, rev, sfx, sfxSend, muffle, music, musicSend, amb, ambSend });
+  } catch (e) {}
+  return AX.ready;
+}
+const ramp = (param, v, tc = 0.25) => { if (param && Math.abs(param.value - v) > 1e-3) param.setTargetAtTime(v, AC.currentTime, tc); };
+// positional sound: sounds made inside at(x, fn) are panned to where they happen on screen
+let SFX_PAN = 0;
+function at(x, fn) { SFX_PAN = clamp((x - G.cam - W / 2) / (W / 2), -1, 1) * 0.8; try { fn(); } finally { SFX_PAN = 0; } }
+function sfxOut(g) {
+  if (!AX.ready) { g.connect(AC.destination); return; }
+  if (SFX_PAN && AC.createStereoPanner) { const pn = AC.createStereoPanner(); pn.pan.value = SFX_PAN; g.connect(pn); pn.connect(AX.sfx); } else g.connect(AX.sfx);
 }
 function beep(f, d = 0.08, type = 'square', vol = 0.06, slide = 0, delay = 0) {
   try {
@@ -122,7 +148,7 @@ function beep(f, d = 0.08, type = 'square', vol = 0.06, slide = 0, delay = 0) {
     o.type = type; o.frequency.setValueAtTime(f, t0);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t0 + d);
     g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-    o.connect(g); g.connect(AC.destination); o.start(t0); o.stop(t0 + d + 0.02);
+    o.connect(g); sfxOut(g); o.start(t0); o.stop(t0 + d + 0.02);
   } catch (e) {}
 }
 const SFX = {
@@ -182,7 +208,8 @@ const Music = {
   muted: store.get('coinblade.muted', false),
   init() {
     if (this.out || !audio()) return !!this.out;
-    this.out = AC.createGain(); this.out.gain.value = this.muted ? 0 : MUSIC_VOL; this.out.connect(AC.destination);
+    this.out = AC.createGain(); this.out.gain.value = this.muted ? 0 : MUSIC_VOL; this.out.connect(audioGraph() ? AX.muffle : AC.destination);
+    this.intens = AC.createGain(); this.intens.gain.value = 0.5; // adaptive layer: louder when enemies are near
     // noise channel: long white noise for kick/snare, a tiny looping buffer for metallic 8-bit hats
     const mk = n => { const b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; return b; };
     this.noise = mk(Math.floor(AC.sampleRate * 0.25)); this.metal = mk(93);
@@ -193,7 +220,7 @@ const Music = {
     const pre = AC.createGain(), crush = AC.createWaveShaper(), post = AC.createGain(), curve = new Float32Array(2048);
     for (let i = 0; i < 2048; i++) curve[i] = Math.round((i / 1024 - 1) * 20) / 20;
     crush.curve = curve; pre.gain.value = 3; post.gain.value = 0.27;
-    pre.connect(crush); crush.connect(post); post.connect(this.out); this.bus = pre;
+    pre.connect(crush); crush.connect(post); post.connect(this.out); this.bus = pre; this.intens.connect(pre);
     return true;
   },
   play(name) { if (this.cur === name) return; this.cur = name; this.step = 0; this.nextT = AC ? AC.currentTime + 0.06 : 0; },
@@ -208,13 +235,13 @@ const Music = {
     o.frequency.value = f;
     g.gain.setValueAtTime(vol, t); g.gain.setValueAtTime(vol, t + d * 0.85); g.gain.linearRampToValueAtTime(0, t + d); // chip-style: instant on, quick release
     if (opts.vib && d > 0.22) { const l = AC.createOscillator(), lg = AC.createGain(); l.frequency.value = 6; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * 0.012, t + 0.2); l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + d + 0.02); }
-    o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + d + 0.02);
+    o.connect(g); g.connect(opts.dest || this.bus); o.start(t); o.stop(t + d + 0.02);
   },
   tone(f, t, d, type, vol) { this.osc(f, t, d, type, vol); },
-  noiseHit(t, buf, type, freq, vol, dur) { const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = buf; s.loop = buf === this.metal; f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f); f.connect(g); g.connect(this.bus); s.start(t); s.stop(t + dur + 0.02); },
+  noiseHit(t, buf, type, freq, vol, dur, dest) { const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = buf; s.loop = buf === this.metal; f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f); f.connect(g); g.connect(dest || this.bus); s.start(t); s.stop(t + dur + 0.02); },
   kick(t, v = 0.16) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.09); g.gain.setValueAtTime(v, t); g.gain.linearRampToValueAtTime(0, t + 0.11); o.connect(g); g.connect(this.bus); o.start(t); o.stop(t + 0.12); this.noiseHit(t, this.noise, 'lowpass', 400, v * 0.5, 0.05); },
   snare(t) { this.noiseHit(t, this.noise, 'bandpass', 1600, 0.12, 0.12); },
-  hat(t, v = 0.025) { this.noiseHit(t, this.metal, 'highpass', 5000, v, 0.035); },
+  hat(t, v = 0.025) { this.noiseHit(t, this.metal, 'highpass', 5000, v, 0.035, this.intens); },
   tick() {
     if (!this.cur || !this.init()) return;
     const s = SONGS[this.cur], sp = 60 / s.bpm / 4;
@@ -224,7 +251,7 @@ const Music = {
       if (s.rock) {
         const root = s.roots[i % s.roots.length], bf = root > 100 ? root / 2 : root;
         if (L) this.osc(L.f, t, L.len * sp * 0.92, s.duty || 25, s.vol * 1.1, { vib: true });            // lead: pulse wave + vibrato
-        this.osc(bf * [2, 3, 4, 3][i % 4], t, sp * 0.8, 12, 0.022);                                    // arpeggiated chord on a thin pulse
+        this.osc(bf * [2, 3, 4, 3][i % 4], t, sp * 0.8, 12, 0.03, { dest: this.intens });                                    // arpeggiated chord on a thin pulse
         if (i % 2 === 0) this.osc(Math.floor(i / 2) % 2 ? bf * 2 : bf, t, sp * 1.7, 'triangle', 0.15); // octave-bouncing triangle bass
         if (bar === 0 || bar === 8 || bar === 10 || (s.drive && (bar === 3 || bar === 14))) this.kick(t);
         if (bar === 4 || bar === 12) this.snare(t);
@@ -239,6 +266,66 @@ const Music = {
     }
   },
 };
+// ---------- ambient soundscapes (per land) ----------
+const Amb = {
+  kind: null, beds: [], next: 0,
+  noiseBuf() { if (!this.nb) { const n = AC.sampleRate * 3, b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < n; i++) { last = last * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = last * 2; } this.nb = b; } return this.nb; },
+  bed(type, freq, q, vol, lfoRate, lfoDepth) { // looping filtered noise with a slow "breathing" sweep (wind, rumble)
+    const src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain();
+    src.buffer = this.noiseBuf(); src.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q;
+    g.gain.value = 0; g.gain.setTargetAtTime(vol, AC.currentTime, 1.5);
+    lfo.frequency.value = lfoRate; lg.gain.value = lfoDepth; lfo.connect(lg); lg.connect(f.frequency);
+    src.connect(f); f.connect(g); g.connect(AX.amb); src.start(); lfo.start();
+    this.beds.push({ src, lfo, g });
+  },
+  set(kind) {
+    if (kind === this.kind || !AX.ready) return;
+    for (const b of this.beds) { b.g.gain.setTargetAtTime(0, AC.currentTime, 0.6); b.src.stop(AC.currentTime + 3); b.lfo.stop(AC.currentTime + 3); }
+    this.beds = []; this.kind = kind; this.next = AC.currentTime + 1;
+    if (kind === 'meadow') this.bed('bandpass', 900, 0.6, 0.05, 0.11, 350);
+    if (kind === 'dunes') { this.bed('bandpass', 520, 1.4, 0.09, 0.16, 380); this.bed('highpass', 3500, 0.5, 0.012, 0.3, 800); }
+    if (kind === 'keep') { this.bed('bandpass', 330, 7, 0.06, 0.07, 90); this.bed('lowpass', 160, 0.5, 0.05, 0.05, 40); }
+    if (kind === 'volcano') { this.bed('lowpass', 85, 0.8, 0.22, 0.09, 25); this.bed('bandpass', 700, 0.8, 0.025, 0.2, 200); }
+  },
+  voice(f0, f1, dur, t, type, vol, pan) {
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let out = g; if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = pan; g.connect(p); out = p; }
+    o.connect(g); out.connect(AX.amb); o.start(t); o.stop(t + dur + 0.02);
+  },
+  burst(t, ftype, freq, vol, dur, pan) {
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = this.noiseBuf(); f.type = ftype; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let out = g; if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = pan; g.connect(p); out = p; }
+    s.connect(f); f.connect(g); out.connect(AX.amb); s.start(t, Math.random() * 2); s.stop(t + dur + 0.05);
+  },
+  tick() { // occasional living details: birds, crickets, drips, thunder, lava crackle
+    if (!this.kind || !AX.ready || AC.currentTime < this.next) return;
+    const t = AC.currentTime + 0.05, pan = Math.random() * 1.6 - 0.8, R = Math.random;
+    if (this.kind === 'meadow') { const base = 2600 + R() * 1800, n = 2 + (R() * 5 | 0); for (let i = 0; i < n; i++) this.voice(base * (1 + R() * 0.3), base * (0.7 + R() * 0.6), 0.06 + R() * 0.05, t + i * 0.09, 'sine', 0.035, pan); this.next = t + 1.5 + R() * 4; }
+    if (this.kind === 'dunes') { this.burst(t, 'bandpass', 600 + R() * 500, 0.06, 1.8, pan); if (R() < 0.3) this.voice(1800, 1500, 0.5, t + 0.3, 'sine', 0.015, -pan); this.next = t + 3 + R() * 5; }
+    if (this.kind === 'keep') {
+      if (R() < 0.55) { for (let i = 0; i < 6; i++) this.voice(4300, 4200, 0.03, t + i * 0.055, 'square', 0.008, pan); this.next = t + 0.8 + R() * 2; }
+      else if (R() < 0.75) { this.voice(1400 + R() * 600, 500, 0.12, t, 'sine', 0.05, pan); this.next = t + 2 + R() * 3; }
+      else { G.lightning = 0.45; this.burst(t + 0.5 + R() * 0.8, 'lowpass', 140, 0.35, 3.2, pan); this.next = t + 9 + R() * 10; }
+    }
+    if (this.kind === 'volcano') { for (let i = 0; i < 3 + (R() * 5 | 0); i++) this.burst(t + R() * 0.4, 'highpass', 2500, 0.05 + R() * 0.05, 0.025, pan); if (R() < 0.25) this.voice(90, 45, 0.6, t + 0.2, 'sine', 0.12, pan); this.next = t + 0.6 + R() * 1.6; }
+  },
+};
+const AMB_KIND = ['meadow', 'dunes', 'keep', 'volcano'];
+// Per-frame mix: reverb size per land, muffled music in menus/shop, ambience level, adaptive intensity layer
+function audioScene() {
+  if (!AC || !AX.ready || !Music.out) return;
+  const st = G.state, idx = (G.stage - 1) % 4, playing = st === 'play' || st === 'pause' || st === 'shop';
+  const space = [[0.1, 0.12], [0.14, 0.18], [0.32, 0.42], [0.2, 0.28]][idx];
+  ramp(AX.musicSend.gain, space[0], 0.5); ramp(AX.sfxSend.gain, space[1], 0.5);
+  ramp(AX.muffle.frequency, st === 'shop' || st === 'pause' || st === 'name' || st === 'dead' ? 650 : 18000, 0.15);
+  Amb.set(st === 'title' || st === 'scores' ? 'meadow' : AMB_KIND[idx]);
+  ramp(AX.amb.gain, Music.muted ? 0 : st === 'shop' ? 0.25 : playing || st === 'title' ? 1 : 0.5, 0.6);
+  let near = 0; if (st === 'play') for (const e of G.enemies) if (!e.hidden && Math.abs(e.x - G.hero.x) < 260) near++;
+  ramp(Music.intens.gain, G.boss ? 1.1 : near ? Math.min(1.1, 0.55 + near * 0.18) : 0.3, 0.8);
+  Amb.tick();
+}
 const muteBtn = document.getElementById('mute');
 if (Music.muted) muteBtn.innerHTML = '&#128263;';
 muteBtn.addEventListener('click', e => { e.stopPropagation(); Music.toggle(); muteBtn.blur(); });
@@ -342,15 +429,15 @@ const tap = a => !!hit[a];
 
 // ---------- themes ----------
 const THEMES = [
-  { name: 'GREENWOOD MEADOW', sky: ['#5ec4ff', '#c9f1ff'], far: '#7fa8d9', hill: '#4aa35a', grass: '#5fd14c', grass2: '#3e9e33', dirt: '#8a5a32', dirt2: '#6e4526', brick: '#c9743a', cloud: '#ffffff' },
-  { name: 'SUNSCORCH DUNES', sky: ['#ff8c5a', '#ffd89a'], far: '#c77a5b', hill: '#d9a05b', grass: '#f1cf72', grass2: '#c9a44c', dirt: '#b77a45', dirt2: '#94603a', brick: '#a6563a', cloud: '#ffe8d0' },
-  { name: 'MOONSHADE KEEP', sky: ['#1c1440', '#4b3a7a'], far: '#2e2559', hill: '#3a2f63', grass: '#6c7bd9', grass2: '#4a56a8', dirt: '#5a5470', dirt2: '#433e57', brick: '#7a6f99', cloud: '#8f86c0' },
-  { name: 'EMBERPEAK CALDERA', sky: ['#2a0808', '#b8401c'], far: '#4a1612', hill: '#6a2216', grass: '#ff8a2a', grass2: '#c8461a', dirt: '#3e2a28', dirt2: '#2a1a1a', brick: '#8a3a26', cloud: '#7a3a34', lava: true },
+  { fx: { dark: 0, tint: 'rgba(255,214,150,0.16)', glow: 0.16, rays: '255,240,190', amb: 'pollen', fg: '#1d4a22', mid: 'trees' }, name: 'GREENWOOD MEADOW', sky: ['#5ec4ff', '#c9f1ff'], far: '#7fa8d9', hill: '#4aa35a', grass: '#5fd14c', grass2: '#3e9e33', dirt: '#8a5a32', dirt2: '#6e4526', brick: '#c9743a', cloud: '#ffffff' },
+  { fx: { dark: 0.06, darkCol: '60,20,10', tint: 'rgba(255,160,80,0.18)', glow: 0.2, rays: '255,220,160', amb: 'sand', fg: '#5a2e18', mid: 'ruins' }, name: 'SUNSCORCH DUNES', sky: ['#ff8c5a', '#ffd89a'], far: '#c77a5b', hill: '#d9a05b', grass: '#f1cf72', grass2: '#c9a44c', dirt: '#b77a45', dirt2: '#94603a', brick: '#a6563a', cloud: '#ffe8d0' },
+  { fx: { dark: 0.6, darkCol: '6,4,26', tint: 'rgba(110,120,255,0.18)', glow: 0.38, amb: 'fireflies', fog: '190,200,255', fg: '#0c0820', mid: 'castle' }, name: 'MOONSHADE KEEP', sky: ['#1c1440', '#4b3a7a'], far: '#2e2559', hill: '#3a2f63', grass: '#6c7bd9', grass2: '#4a56a8', dirt: '#5a5470', dirt2: '#433e57', brick: '#7a6f99', cloud: '#8f86c0' },
+  { fx: { dark: 0.36, darkCol: '28,4,2', tint: 'rgba(255,90,40,0.2)', glow: 0.34, amb: 'ash', fog: '120,60,50', fg: '#140504', mid: 'volcano' }, name: 'EMBERPEAK CALDERA', sky: ['#2a0808', '#b8401c'], far: '#4a1612', hill: '#6a2216', grass: '#ff8a2a', grass2: '#c8461a', dirt: '#3e2a28', dirt2: '#2a1a1a', brick: '#8a3a26', cloud: '#7a3a34', lava: true },
 ];
 
 // ---------- level generation ----------
 function genLevel(n) {
-  const R = rng(n * 7919 + 1337);
+  const R = rng(n * 7919 + 1337), RD = rng(n * 31 + 7), decor = [];
   const L = 190 + n * 40, arenaX = L - 30, MID = 30;
   let midX = 0;
   const tiles = new Uint8Array(L * ROWS);
@@ -387,6 +474,13 @@ function genLevel(n) {
     const s = x;
     for (let i = 0; i < len && x < arenaX - 2; i++, x++) col(x, h);
     const segLen = x - s;
+    for (let k = s; k < x; k++) { // scenery: flowers, cacti & bones, torches, lava vents
+      const r = RD(), gx = k * T + 4 + Math.floor(RD() * 8), gy = h * T;
+      if (n === 1 && r < 0.35) decor.push({ k: 'flower', x: gx, y: gy, c: ['#ff6a9a', '#ffe27a', '#ffffff', '#b08aff'][Math.floor(RD() * 4)] });
+      else if (n === 2 && r < 0.08) decor.push({ k: RD() < 0.6 ? 'cactus' : 'bones', x: gx, y: gy });
+      else if (n === 3 && r < 0.09) decor.push({ k: 'torch', x: gx, y: gy });
+      else if (n >= 4 && r < 0.07) decor.push({ k: 'vent', x: gx, y: gy });
+    }
     if (segLen >= 5) {
       const r = R();
       if (r < 0.4) { // platform with possible prize block above
@@ -406,7 +500,7 @@ function genLevel(n) {
   }
   for (; x < L; x++) col(x, 13);
   for (let y = 0; y < ROWS; y++) set(L - 1, y, 6);
-  return { n, L, arenaX, midX, tiles, ents, doors, fixedCoins, theme: THEMES[(n - 1) % THEMES.length] };
+  return { n, L, arenaX, midX, tiles, ents, doors, fixedCoins, decor, theme: THEMES[(n - 1) % THEMES.length] };
 }
 
 // ---------- state ----------
@@ -550,7 +644,7 @@ function updHero(dt) {
   const dir = (key('right') ? 1 : 0) - (key('left') ? 1 : 0);
   if (h.kb > 0) h.kb -= dt;
   else { h.vx += (dir * sp - h.vx) * Math.min(1, dt * (h.ground ? 16 : 9)); if (dir) h.face = dir; }
-  if (tap('jump') && h.ground) { h.vy = -(310 + h.boots * 24); SFX.jump(); }
+  if (tap('jump') && h.ground) { h.vy = -(310 + h.boots * 24); SFX.jump(); h.sx = 0.75; h.sy = 1.28; puff(h.x + h.w / 2, h.y + h.h, 'rgba(230,220,200,.8)', 4, 40); }
   if (!key('jump') && h.vy < -130) h.vy = -130;
   if (tap('atk') && h.atk <= 0 && !h.block) {
     h.atk = 0.26; h.swing++; SFX.swing();
@@ -562,7 +656,12 @@ function updHero(dt) {
   if (tap('cloak')) { if (h.cloaks > 0 && h.cloak <= 0) { h.cloaks--; h.cloak = 6; SFX.cloak(); puff(h.x + h.w / 2, h.y + h.h / 2, '#c8b0ff', 14, 90); banner('INVISIBLE!', 1.2); } else SFX.nope(); }
   if (h.cloak > 0) { h.cloak -= dt; if (h.cloak <= 0) { puff(h.x + h.w / 2, h.y + h.h / 2, '#c8b0ff', 10, 70); SFX.cloak(); } }
   h.vy = Math.min(h.vy + GRAV * dt, 480);
-  move(h, dt);
+  const pvy = h.vy; move(h, dt);
+  if (h.ground && !h.wasGround && pvy > 200) { // landing: squash + dust
+    h.sx = 1.3; h.sy = 0.74;
+    for (const d of [-1, 1]) for (let i = 0; i < 3; i++) G.parts.push({ x: h.x + h.w / 2 + d * 6, y: h.y + h.h - 2, vx: d * (40 + Math.random() * 50), vy: -20 - Math.random() * 30, life: 0.35, c: 'rgba(230,220,200,.85)', sz: 2 + (Math.random() * 2 | 0) });
+  }
+  h.wasGround = h.ground; h.sx = (h.sx || 1) + (1 - (h.sx || 1)) * Math.min(1, dt * 12); h.sy = (h.sy || 1) + (1 - (h.sy || 1)) * Math.min(1, dt * 12);
   if (h.ground) h.groundY = h.y + h.h;
   if (h.ground && Math.abs(h.vx) > 12) {
     h.walk += dt * Math.abs(h.vx) / 10;
@@ -604,7 +703,7 @@ function updEnemies(dt) {
   for (let i = G.enemies.length - 1; i >= 0; i--) {
     const e = G.enemies[i];
     if (!e.boss && Math.abs(e.x - h.x) > W) continue;
-    e.t += dt; if (e.hurt > 0) e.hurt -= dt;
+    e.t += dt; if (e.hurt > 0) e.hurt -= dt; if (e.sq > 0) e.sq -= dt * 6;
     if (e.burn > 0) {
       e.burn -= dt; if (Math.random() < 0.5) G.parts.push({ x: e.x + Math.random() * e.w, y: e.y + Math.random() * e.h * 0.5, vx: 0, vy: -50, life: 0.35, c: Math.random() < 0.5 ? '#ff6a1a' : '#ffcc33', sz: 2 });
       if ((e.burnT -= dt) <= 0) { e.burnT = 0.6; if (damageEnemy(e, 1)) continue; }
@@ -744,8 +843,9 @@ function updEnemies(dt) {
       if (shellBlocks(e, h.x + h.w / 2)) { SFX.block(); puff(e.x + (e.dir > 0 ? e.w : 0), e.y + e.h / 2, '#eeeeee', 6, 70); h.vx = -h.face * 140; h.kb = 0.15; }
       else {
       if (!e.boss && !(e.frozen > 0)) { e.kb = 0.18; e.vx = h.face * 130; if (!e.fly) e.vy = -140; }
-      SFX.hit(); puff(e.x + e.w / 2, e.y + e.h / 2, SW(h).glow || '#fff', 5, 60); G.shake = 0.06;
-      swordFx(h, e);
+      at(e.x, SFX.hit); puff(e.x + e.w / 2, e.y + e.h / 2, SW(h).glow || '#fff', 5, 60); G.shake = 0.06;
+      swordFx(h, e); e.sq = 1; G.hitstop = Math.max(G.hitstop || 0, 0.045);
+      floatText(e.x + e.w / 2, e.y - 4, String(swordDmg(h, e)), SW(h).glow || '#fff', 9);
       if (damageEnemy(e, swordDmg(h, e))) continue;
       }
     }
@@ -764,7 +864,9 @@ function startEnding() {
 }
 function killEnemy(e) {
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
-  SFX.kill(); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff', wyvern: '#ffb04a', frog: '#6ad86a', worm: '#d8906a', archer: '#e8e8dc', imp: '#ff6a2a', tortoise: '#7a9a5a' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
+  G.hitstop = e.boss ? 0.28 : 0.07; G.flash = Math.max(G.flash || 0, e.boss ? 1 : 0.18);
+  G.parts.push({ ring: true, x: cx, y: cy, r: 4, vr: e.boss ? 260 : 140, life: e.boss ? 0.6 : 0.3, c: e.boss ? '#fff' : '#ffe9b0' });
+  at(cx, SFX.kill); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff', wyvern: '#ffb04a', frog: '#6ad86a', worm: '#d8906a', archer: '#e8e8dc', imp: '#ff6a2a', tortoise: '#7a9a5a' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
   dropCoins(cx, cy - 4, e.coins, e.boss ? -260 : -160);
   if (e.mini) { // mid-stage boss: open the arena walls and carry on
     G.boss = null; G.bossOn = false; G.midDone = true; G.shake = 0.5; SFX.clear(); G.shots = [];
@@ -805,7 +907,8 @@ function updCoins(dt) {
     if (!c.fixed && (c.ground || h.ring) && dx * dx + dy * dy < mr * mr) { c.x += dx * dt * (h.ring ? 4 : 6); c.y += dy * dt * (h.ring ? 4 : 6); }
     if (overlap(h, c)) {
       const v = coinValue(h, c.v >= 5);
-      h.coins += v; G.total += v; v >= 20 ? SFX.big() : SFX.coin();
+      h.coins += v; G.total += v; at(c.x, v >= 20 ? SFX.big : SFX.coin);
+      G.parts.push({ ring: true, x: c.x + c.w / 2, y: c.y + c.h / 2, r: 3, vr: v >= 20 ? 110 : 70, life: 0.25, c: '#ffe27a' });
       floatText(c.x + c.w / 2, c.y, '+' + v, v >= 50 ? '#ff5a3a' : v >= 20 ? '#ff9e2c' : '#ffcc33', v >= 20 ? 11 : 8);
       puff(c.x + c.w / 2, c.y + c.h / 2, '#ffe27a', v >= 20 ? 10 : 3, v >= 20 ? 90 : 40);
       G.coins.splice(i, 1);
@@ -842,6 +945,7 @@ function updParts(dt) {
   for (let i = G.parts.length - 1; i >= 0; i--) {
     const p = G.parts[i]; p.life -= dt;
     if (p.life <= 0) { G.parts.splice(i, 1); continue; }
+    if (p.ring) { p.r += p.vr * dt; continue; }
     p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text && !p.heart) p.vy += 300 * dt;
   }
 }
@@ -935,6 +1039,7 @@ function update(dt) {
   if (G.state === 'pause') { if (tap('pause') || tap('esc') || tap('start')) G.state = 'play'; return; }
   if (G.state !== 'play') return;
   if (tap('pause') || tap('esc')) { G.state = 'pause'; return; }
+  if (G.hitstop > 0) { G.hitstop -= dt; return; } // freeze-frame on impact
   updHero(dt);
   if (G.state !== 'play') return;
   updEnemies(dt); updWaves(dt); updCoins(dt); updShots(dt); updParts(dt);
@@ -959,7 +1064,32 @@ function text(s, x, y, size = 8, c = '#fff', align = 'left', shadow = true) {
   if (shadow) { ctx.fillStyle = '#000'; ctx.fillText(s, x + 1, y + 1); }
   ctx.fillStyle = c; ctx.fillText(s, x, y);
 }
+const hash = n => { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Math.imul(n ^ (n >>> 12), 0x297a2d39); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; };
+function haze(th, a) { const g = ctx.createLinearGradient(0, 60, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, th.sky[1]); ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(0, 60, W, H - 60); ctx.globalAlpha = 1; }
+const BG_LIGHTS = [];
+function drawMidLayer(th, cam) { // distant scenery at 0.32 parallax: tree line, desert ruins, castle towers, volcano
+  const par = 0.32, step = 34, off = cam * par, i0 = Math.floor(off / step) - 1, base = 168, kind = th.fx.mid;
+  ctx.fillStyle = shade(th.far, th.hill);
+  for (let i = i0; i < i0 + W / step + 3; i++) {
+    const x = i * step - off, r = hash(i * 7 + th.name.length), r2 = hash(i * 13 + 5);
+    if (kind === 'trees') { const hgt = 26 + r * 30, rad = 10 + r2 * 9; ctx.fillRect(x + 14, base - hgt * 0.5, 4, hgt * 0.5 + 20); ctx.beginPath(); ctx.arc(x + 16, base - hgt * 0.6, rad, 0, 7); ctx.arc(x + 8, base - hgt * 0.45, rad * 0.8, 0, 7); ctx.arc(x + 25, base - hgt * 0.42, rad * 0.75, 0, 7); ctx.fill(); }
+    else if (kind === 'ruins') { if (r < 0.25) { ctx.beginPath(); ctx.moveTo(x - 10, base + 6); ctx.lineTo(x + 26, base - 50 - r2 * 20); ctx.lineTo(x + 62, base + 6); ctx.fill(); } else if (r < 0.6) { ctx.fillRect(x + 10, base - 30 - r2 * 22, 6, 60); ctx.fillRect(x + 6, base - 34 - r2 * 22, 14, 4); } }
+    else if (kind === 'castle') {
+      const hgt = 30 + r * 46, w = 14 + r2 * 10; ctx.fillRect(x, base - hgt, w, hgt + 30);
+      for (let b = 0; b < w; b += 5) ctx.fillRect(x + b, base - hgt - 4, 3, 4);
+      if (r2 > 0.4) { ctx.beginPath(); ctx.moveTo(x - 2, base - hgt); ctx.lineTo(x + w / 2, base - hgt - 16); ctx.lineTo(x + w + 2, base - hgt); ctx.fill(); }
+      if (r > 0.3) { const wy = base - hgt + 10 + r2 * 10, lit = Math.sin(G.t * 0.7 + i) > -0.6; ctx.fillStyle = lit ? '#ffd27a' : '#3a2a50'; ctx.fillRect(x + w / 2 - 1, wy, 3, 4); if (lit) BG_LIGHTS.push({ x: x + w / 2, y: wy + 2, r: 14, c: '255,200,110', a: 0.7 }); ctx.fillStyle = shade(th.far, th.hill); }
+    }
+    else if (kind === 'volcano') {
+      if (r < 0.18) { const hgt = 60 + r2 * 30; ctx.beginPath(); ctx.moveTo(x - 50, base + 10); ctx.lineTo(x - 8, base - hgt); ctx.lineTo(x + 8, base - hgt); ctx.lineTo(x + 50, base + 10); ctx.fill(); ctx.fillStyle = '#ff6a1a'; ctx.fillRect(x - 7, base - hgt, 14, 3); BG_LIGHTS.push({ x, y: base - hgt, r: 40, c: '255,100,30', a: 0.8 });
+        for (let k = 0; k < 4; k++) { const sy = ((G.t * 8 + k * 20) % 80); ctx.fillStyle = `rgba(60,30,30,${0.5 - sy / 170})`; ctx.beginPath(); ctx.arc(x + Math.sin(G.t * 0.5 + k) * 6 + sy * 0.4, base - hgt - sy, 6 + sy * 0.25, 0, 7); ctx.fill(); }
+        ctx.fillStyle = shade(th.far, th.hill); }
+    }
+  }
+}
+function shade(a, b) { const p = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); const A = p(a), B = p(b); return `rgb(${A.map((v, i) => Math.round(v * 0.55 + B[i] * 0.45)).join(',')})`; }
 function drawBG(th, cam) {
+  BG_LIGHTS.length = 0;
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, th.sky[0]); g.addColorStop(1, th.sky[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   if (th.lava) {
@@ -974,6 +1104,9 @@ function drawBG(th, cam) {
   ctx.fillStyle = th.far; ctx.beginPath(); ctx.moveTo(0, H);
   for (let x = 0; x <= W; x += 8) { const wx = x + cam * 0.2; ctx.lineTo(x, 130 - Math.abs(Math.sin(wx * 0.011)) * 50 - Math.sin(wx * 0.031) * 10); }
   ctx.lineTo(W, H); ctx.fill();
+  haze(th, 0.18);
+  drawMidLayer(th, cam);
+  haze(th, 0.1);
   ctx.fillStyle = th.hill; ctx.beginPath(); ctx.moveTo(0, H);
   for (let x = 0; x <= W; x += 8) { const wx = x + cam * 0.45; ctx.lineTo(x, 175 - Math.sin(wx * 0.02) * 18 - Math.sin(wx * 0.007) * 14); }
   ctx.lineTo(W, H); ctx.fill();
@@ -996,6 +1129,16 @@ function drawTiles(th, cam) {
       text('?', x + 8, y + 3, 11, '#8a4b00', 'center', false);
     } else if (t === 4) { R(x, y, T, T, '#000'); R(x + 1, y + 1, 14, 14, '#8a6a4a'); R(x + 3, y + 3, 2, 2, '#5a4430'); R(x + 11, y + 3, 2, 2, '#5a4430'); R(x + 3, y + 11, 2, 2, '#5a4430'); R(x + 11, y + 11, 2, 2, '#5a4430'); }
     else if (t === 6) { R(x, y, T, T, '#555067'); R(x, y, T, 1, '#7a7490'); R(x, y + 8, T, 1, '#3a364a'); R(x + (ty % 2 ? 4 : 10), y, 1, 8, '#3a364a'); R(x + (ty % 2 ? 10 : 4), y + 8, 1, 8, '#3a364a'); }
+  }
+}
+function drawDecor(cam) {
+  for (const d of G.lvl.decor) {
+    const x = Math.round(d.x - cam), y = d.y; if (x < -20 || x > W + 20) continue;
+    if (d.k === 'flower') { const sw = Math.round(Math.sin(G.t * 2 + d.x) * 1); R(x, y - 6, 1, 6, '#3e9e33'); R(x - 1 + sw, y - 9, 3, 3, d.c); R(x + sw, y - 8, 1, 1, '#ffcc33'); }
+    else if (d.k === 'cactus') { R(x - 2, y - 16, 5, 16, '#4a8a3a'); R(x - 6, y - 11, 4, 3, '#4a8a3a'); R(x - 6, y - 14, 2, 4, '#4a8a3a'); R(x + 3, y - 9, 4, 3, '#4a8a3a'); R(x + 5, y - 12, 2, 4, '#4a8a3a'); R(x - 1, y - 15, 1, 13, '#6ab85a'); }
+    else if (d.k === 'bones') { R(x - 5, y - 2, 10, 2, '#e8e0c8'); R(x - 6, y - 3, 2, 4, '#e8e0c8'); R(x + 4, y - 3, 2, 4, '#e8e0c8'); R(x + 6, y - 5, 5, 5, '#e8e0c8'); R(x + 7, y - 4, 1, 1, '#000'); }
+    else if (d.k === 'torch') { R(x - 1, y - 22, 3, 22, '#5a4a3a'); R(x - 3, y - 24, 7, 3, '#7a6a5a'); const f = Math.floor(G.t * 12 + d.x) % 3; R(x - 2, y - 30 + f, 5, 6 - f, '#ff8a2a'); R(x - 1, y - 28 + f, 3, 4 - f, '#ffe27a'); }
+    else if (d.k === 'vent') { R(x - 5, y - 3, 10, 3, '#2a1a1a'); R(x - 3, y - 2, 6, 2, '#ff6a1a'); if (Math.random() < 0.08) G.parts.push({ x: d.x + (Math.random() - 0.5) * 6, y: y - 4, vx: (Math.random() - 0.5) * 10, vy: -40 - Math.random() * 30, life: 0.8, c: Math.random() < 0.5 ? '#ffb04a' : '#6a4a4a', sz: 2 }); }
   }
 }
 function drawDoor(d, cam) {
@@ -1024,6 +1167,7 @@ const walkPhase = h => Math.floor(h.walk * 0.85) % 4;
 function drawHero(cam) {
   const h = G.hero; if (h.inv > 0 && Math.floor(G.t * 20) % 2 && G.state === 'play') return;
   if (h.cloak > 0) ctx.globalAlpha = h.cloak < 1.5 && Math.floor(G.t * 10) % 2 ? 0.6 : 0.28;
+  ctx.save(); { const fx = Math.round(h.x - cam) + h.w / 2, fy = Math.round(h.y) + h.h; ctx.translate(fx, fy); ctx.scale(h.sx || 1, h.sy || 1); ctx.translate(-fx, -fy); }
   const x = Math.round(h.x - cam), y = Math.round(h.y), f = h.face;
   const P = (dx, dy, w, hh, c) => R(f > 0 ? x + dx * HS : x + h.w - (dx + w) * HS, y + dy * HS, w * HS, hh * HS, c);
   const boot = ['#7a4a22', '#3a7bd5', '#e0f0ff'][h.boots], bootFar = ['#5a3416', '#2a5aa8', '#a8c0d8'][h.boots];
@@ -1076,11 +1220,12 @@ function drawHero(cam) {
       const sh = (h.atk > 0 ? -1 : 0) - arm * 0.5; P(-2 + sh, 5 + bob, 4, 7, '#120a1c'); P(-1 + sh, 6 + bob, 3, 5, face); P(0 + sh, 6 + bob, 1, 5, '#ffcc33'); P(-1 + sh, 8 + bob, 3, 1, '#ffcc33');
     }
   }
-  ctx.globalAlpha = 1;
+  ctx.restore(); ctx.globalAlpha = 1;
 }
 function drawEnemy(e, cam) {
   const x = Math.round(e.x - cam), y = Math.round(e.y), fl = e.hurt > 0;
   if (x < -80 || x > W + 80) return;
+  const sq = e.sq > 0 ? e.sq : 0; if (sq) { ctx.save(); const fx = x + e.w / 2, fy = y + e.h; ctx.translate(fx, fy); ctx.scale(1 + 0.28 * sq, 1 - 0.22 * sq); ctx.translate(-fx, -fy); }
   const S = e.S, P = (dx, dy, w, h, c) => R(e.dir > 0 || e.type === 'bat' ? x + dx * S : x + e.w - (dx + w) * S, y + dy * S, Math.ceil(w * S), Math.ceil(h * S), fl ? '#fff' : c);
   if (e.type === 'slime') {
     const sq = Math.round(Math.abs(Math.sin(e.t * 5)) * 2);
@@ -1176,6 +1321,7 @@ function drawEnemy(e, cam) {
     P(10, 14, 3, 3, gem); P(17, 18, 2, 2, gem); P(12, 20, 2, 2, c2); if (magma) { P(6, 22, 1, 4, gem); P(22, 8, 1, 5, gem); }
   }
   if (e.frozen > 0) { ctx.globalAlpha = 0.55; R(x - 1, y - 1, e.w + 2, e.h + 2, '#9ae8ff'); ctx.globalAlpha = 1; R(x + 2, y + 2, 2, 2, '#fff'); R(x + e.w - 5, y + e.h - 6, 2, 2, '#fff'); }
+  if (sq) ctx.restore();
   if (!e.boss && e.maxHp > 1 && e.hp < e.maxHp) { R(x, y - 6, e.w, 3, '#000'); R(x, y - 6, Math.max(1, e.w * e.hp / e.maxHp), 3, '#ff4a4a'); }
 }
 function drawPrincess(pr, cam) {
@@ -1257,7 +1403,9 @@ function draw() {
   drawBG(th, cam);
   ctx.save(); if (G.shake > 0) ctx.translate(0, Math.round((Math.random() - 0.5) * 4));
   if (th.lava) { R(0, H - 14, W, 14, '#ff4a12'); for (let i = 0; i < W; i += 12) R(i + ((G.t * 20 + i) % 12), H - 14 + Math.sin(G.t * 3 + i) * 1.5, 6, 2, '#ffcc4a'); }
+  drawFog(th, cam); // mist behind the action
   drawTiles(th, cam);
+  drawDecor(cam);
   for (const d of G.lvl.doors) drawDoor(d, cam);
   for (const c of G.coins) drawCoin(c, cam);
   if (G.state !== 'title') {
@@ -1288,10 +1436,16 @@ function draw() {
   }
   for (const p of G.parts) {
     ctx.globalAlpha = Math.min(1, p.life * 2);
-    if (p.heart) drawHeart(Math.round(p.x - cam), Math.round(p.y), 1);
+    if (p.ring) { ctx.strokeStyle = p.c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x - cam, p.y, p.r, 0, 7); ctx.stroke(); }
+    else if (p.heart) drawHeart(Math.round(p.x - cam), Math.round(p.y), 1);
     else if (p.text) text(p.text, p.x - cam, p.y, p.size || 8, p.c, 'center'); else R(p.x - cam, p.y, p.sz, p.sz, p.c);
   }
-  ctx.globalAlpha = 1; ctx.restore();
+  ctx.globalAlpha = 1;
+  drawForeground(th, cam);
+  ambientParticles(th, G.fxDt || 0.016, cam);
+  ctx.restore();
+  drawLighting(th);
+  postFX(th);
   if (G.state === 'scores' || G.state === 'name') { drawScores(); return; }
   if (G.state === 'title') {
     R(0, 0, W, H, 'rgba(10,6,24,.45)');
@@ -1320,14 +1474,103 @@ function draw() {
   if (G.state === 'win') overlay('VICTORY!', [['The golems are vanquished and the realm is safe.'], [`Total coins collected: ${G.total}`, '#ffcc33', 11], [`Best haul: ${G.best} coins`, '#ffe27a'], ['Press Enter / tap to play again']]);
 }
 
+// ---------- lighting & atmosphere ----------
+const LC = document.createElement('canvas'); LC.width = W; LC.height = H; const lctx = LC.getContext('2d');
+const VC = document.createElement('canvas'); VC.width = W; VC.height = H;
+{ const v = VC.getContext('2d'), g = v.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.62); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.55)'); v.fillStyle = g; v.fillRect(0, 0, W, H); }
+const FOG = document.createElement('canvas'); FOG.width = W; FOG.height = 70;
+{ const f = FOG.getContext('2d'); for (let i = 0; i < 26; i++) { const x = hash(i * 3) * W, y = 20 + hash(i * 5 + 1) * 30, r = 20 + hash(i * 7 + 2) * 40, g = f.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)'); f.fillStyle = g; for (const o of [-W, 0, W]) { f.save(); f.translate(o, 0); f.fillRect(x - r, y - r, r * 2, r * 2); f.restore(); } } }
+const AMBP = []; let AMB_FOR = null;
+function ambientParticles(th, dt, cam) { // depth-layered atmosphere: pollen, blowing sand, fireflies, ash & embers
+  const k = th.fx.amb;
+  if (AMB_FOR !== k) { AMBP.length = 0; AMB_FOR = k; for (let i = 0; i < 46; i++) AMBP.push({ x: Math.random() * (W + 60), y: Math.random() * H, z: 0.4 + Math.random() * 1.2, ph: Math.random() * 7 }); }
+  for (const p of AMBP) {
+    p.ph += dt;
+    if (k === 'pollen') { p.x += (8 + Math.sin(p.ph) * 6) * p.z * dt; p.y += Math.sin(p.ph * 0.8) * 6 * dt; }
+    if (k === 'sand') { p.x -= 160 * p.z * dt; p.y += Math.sin(p.ph * 3) * 10 * dt; }
+    if (k === 'fireflies') { p.x += Math.sin(p.ph * 0.7) * 14 * dt; p.y += Math.cos(p.ph * 0.9) * 10 * dt; }
+    if (k === 'ash') { p.y += (p.z > 1 ? -22 : 14) * p.z * dt; p.x += Math.sin(p.ph) * 8 * dt; }
+    if (p.y > H + 5) p.y = -5; if (p.y < -5) p.y = H + 5;
+    const sx = ((p.x - cam * p.z * 0.5) % (W + 60) + W + 60) % (W + 60) - 30;
+    if (k === 'pollen') { ctx.globalAlpha = 0.5 + 0.3 * Math.sin(p.ph * 2); R(sx, p.y, p.z > 1.2 ? 2 : 1, p.z > 1.2 ? 2 : 1, '#fff6c8'); }
+    if (k === 'sand') { ctx.globalAlpha = 0.25 + p.z * 0.15; R(sx, p.y, 3 + p.z * 4, 1, '#ffe6b0'); }
+    if (k === 'fireflies') { const a = Math.max(0, Math.sin(p.ph * 1.7)); ctx.globalAlpha = a; R(sx, p.y, 2, 2, '#d8ff7a'); if (a > 0.3) BG_LIGHTS.push({ x: sx + 1, y: p.y + 1, r: 16 * p.z, c: '200,255,120', a: a * 0.8 }); }
+    if (k === 'ash') { if (p.z > 1) { ctx.globalAlpha = 0.9; R(sx, p.y, 2, 2, '#ffb04a'); BG_LIGHTS.push({ x: sx + 1, y: p.y + 1, r: 9, c: '255,140,40', a: 0.6 }); } else { ctx.globalAlpha = 0.5; R(sx, p.y, 2, 1, '#9a8a8a'); } }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawForeground(th, cam) { // dark silhouettes closer than the action (1.4x parallax) for depth
+  const par = 1.4, step = 120, off = cam * par, i0 = Math.floor(off / step) - 1;
+  ctx.fillStyle = th.fx.fg;
+  for (let i = i0; i < i0 + W / step + 3; i++) {
+    const r = hash(i * 17 + 3); if (r < 0.45) continue;
+    const x = i * step - off + r * 40, sw = Math.sin(G.t * 1.5 + i) * 2;
+    if (th.fx.mid === 'trees') for (let b = 0; b < 7; b++) { ctx.beginPath(); ctx.moveTo(x + b * 5, H); ctx.quadraticCurveTo(x + b * 5 + sw, H - 18 - (b % 3) * 7, x + b * 5 + 4 + sw * 2, H - 26 - (b % 3) * 8); ctx.lineTo(x + b * 5 + 4, H); ctx.fill(); }
+    else { ctx.beginPath(); ctx.moveTo(x - 10, H); ctx.lineTo(x, H - 14 - r * 10); ctx.lineTo(x + 14, H - 20 - r * 8); ctx.lineTo(x + 30, H - 8); ctx.lineTo(x + 40, H); ctx.fill(); if (th.fx.mid === 'castle') { ctx.fillRect(x + 50, H - 26, 2, 26); ctx.fillRect(x + 62, H - 26, 2, 26); ctx.fillRect(x + 46, H - 18, 22, 2); } }
+  }
+}
+function collectLights(cam) {
+  const L = BG_LIGHTS.slice(), h = G.hero, fx = G.lvl.theme.fx, on = (x) => x > -60 && x < W + 60;
+  if (G.state !== 'title') {
+    L.push({ x: h.x - cam + h.w / 2, y: h.y + h.h / 2, r: fx.dark > 0.3 ? 105 : 60, c: '255,226,180', a: 0.95, cut: true });
+    if (SW(h).glow) L.push({ x: h.x - cam + h.w / 2 + h.face * 12, y: h.y + 12, r: 34, c: hexRgb(SW(h).glow), a: 0.8 });
+    for (const e of G.enemies) { const x = e.x - cam + e.w / 2; if (!on(x) || e.hidden) continue;
+      const c = { imp: '255,120,40', ghost: '180,200,255', wyvern: e.kind === 4 ? '255,110,40' : null, boss: e.kind === 4 ? '255,100,30' : e.kind === 3 ? '140,220,255' : null }[e.type];
+      if (c) L.push({ x, y: e.y + e.h / 2, r: e.boss ? 80 : 34, c, a: 0.8 }); if (e.burn > 0) L.push({ x, y: e.y + e.h / 2, r: 30, c: '255,120,30', a: 0.7 }); if (e.frozen > 0) L.push({ x, y: e.y + e.h / 2, r: 26, c: '160,230,255', a: 0.5 }); }
+    for (const s of G.shots) { const x = s.x - cam; if (!on(x)) continue; const c = { fire: '255,120,30', flame: '255,120,30', ice: '150,220,255', shard: '150,220,255', seed: '150,255,90' }[s.kind]; if (c) L.push({ x: x + 4, y: s.y + 4, r: s.kind === 'seed' ? 16 : 38, c, a: 0.8 }); }
+    for (const w of G.waves) L.push({ x: w.x - cam + 10, y: w.y + 12, r: 40, c: hexRgb(w.col), a: 0.8 });
+    if (G.princess) L.push({ x: G.princess.x - cam + 10, y: G.princess.y + 14, r: 46, c: '255,170,210', a: 0.7 });
+  }
+  for (const c of G.coins) { const x = c.x - cam; if (on(x)) L.push({ x: x + c.w / 2, y: c.y + c.h / 2, r: 18, c: '255,210,80', a: 0.55 }); }
+  for (const d of G.lvl.decor) { const x = d.x - cam; if (!on(x)) continue; if (d.k === 'torch') L.push({ x, y: d.y - 26, r: 64 + Math.sin(G.t * 9 + d.x) * 4, c: '255,160,60', a: 0.9 }); if (d.k === 'vent') L.push({ x, y: d.y - 4, r: 40, c: '255,100,30', a: 0.7 }); }
+  for (const dr of G.lvl.doors) { const x = dr.x - cam; if (on(x)) L.push({ x: x + 24, y: dr.y + 32, r: 44, c: '255,210,120', a: 0.7 }); }
+  if (G.lvl.theme.lava) for (let x = 20; x < W; x += 70) L.push({ x, y: H - 4, r: 70, c: '255,90,20', a: 0.6 });
+  const x0 = Math.floor(cam / T); for (let tx = x0; tx < x0 + W / T + 2; tx++) for (let ty = 0; ty < ROWS; ty++) if (tileAt(tx, ty) === 3) L.push({ x: tx * T - cam + 8, y: ty * T + 8, r: 20, c: '255,210,80', a: 0.5 });
+  return L;
+}
+const hexRgb = c => c && c[0] === '#' ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).join(',') : '255,255,255';
+function drawLighting(th) {
+  const fx = th.fx, L = collectLights(Math.round(G.cam)), flashL = G.lightning > 0 ? G.lightning : 0;
+  if (fx.dark > 0) { // darkness with light pools carved out of it
+    lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, W, H);
+    lctx.fillStyle = `rgba(${fx.darkCol},${Math.max(0, fx.dark - flashL)})`; lctx.fillRect(0, 0, W, H);
+    lctx.globalCompositeOperation = 'destination-out';
+    for (const l of L) { const g = lctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r); g.addColorStop(0, `rgba(0,0,0,${l.a})`); g.addColorStop(1, 'rgba(0,0,0,0)'); lctx.fillStyle = g; lctx.fillRect(l.x - l.r, l.y - l.r, l.r * 2, l.r * 2); }
+    ctx.drawImage(LC, 0, 0);
+  }
+  ctx.globalCompositeOperation = 'lighter'; // coloured glow (bloom)
+  for (const l of L) { if (l.cut && fx.dark < 0.3) continue; const r = l.r * 0.8, g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, r); g.addColorStop(0, `rgba(${l.c},${(l.a * fx.glow).toFixed(3)})`); g.addColorStop(1, `rgba(${l.c},0)`); ctx.fillStyle = g; ctx.fillRect(l.x - r, l.y - r, r * 2, r * 2); }
+  if (fx.rays) for (let i = 0; i < 4; i++) { // god rays
+    const x = 60 + i * 120 + Math.sin(G.t * 0.25 + i * 2) * 20 - (G.cam * 0.05) % 120, g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, `rgba(${fx.rays},0.09)`); g.addColorStop(1, `rgba(${fx.rays},0)`); ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 26 + i * 4, 0); ctx.lineTo(x - 50 + i * 6, H); ctx.lineTo(x - 110, H); ctx.fill();
+  }
+  if (flashL) { ctx.fillStyle = `rgba(180,200,255,${flashL * 0.5})`; ctx.fillRect(0, 0, W, H); }
+  if (G.flash > 0) { ctx.fillStyle = `rgba(255,250,235,${G.flash * 0.45})`; ctx.fillRect(0, 0, W, H); }
+  ctx.globalCompositeOperation = 'source-over';
+}
+function drawFog(th, cam) {
+  if (!th.fx.fog) return;
+  ctx.globalAlpha = 0.45;
+  for (const [y, par, sp] of [[H - 100, 0.6, 6], [H - 64, 1.1, 11]]) { const o = ((cam * par + G.t * sp) % W + W) % W; ctx.drawImage(FOG, -o, y); ctx.drawImage(FOG, W - o, y); }
+  ctx.globalAlpha = 1;
+}
+function postFX(th) {
+  if (!G.lowFx) { ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = th.fx.tint; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
+  ctx.drawImage(VC, 0, 0);
+}
 // ---------- loop ----------
 G.lvl = genLevel(1); G.hero = newHero();
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
+  G.fxDt = dt; if (G.flash > 0) G.flash -= dt * 2.5; if (G.lightning > 0) G.lightning -= dt * 1.2;
+  // drop the heaviest effect (colour grading) on slow devices
+  G.avgDt = (G.avgDt || 0.016) * 0.97 + dt * 0.03; if (G.avgDt > 0.026 && G.t > 3) G.lowFx = true;
   update(dt); draw(); syncButtons();
   Music.play(wantedSong());
   if (G.state !== 'pause') Music.tick();
+  audioScene();
   for (const k in hit) hit[k] = false;
   requestAnimationFrame(frame);
 }
