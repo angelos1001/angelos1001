@@ -1,7 +1,7 @@
 MY LITTLE SWORD ADVENTURE
 =========================
 
-A retro sword platformer. Fight through 4 lands, beat the Wyvern and the
+A retro sword platformer. Fight through 8 lands, beat the Wyvern and the
 Golem in each, catch coins high in the air, buy better gear, and rescue
 the princess!
 
@@ -36,6 +36,8 @@ On touch screens, on-screen buttons appear.
 
 TIPS
 ----
+  - After reaching a land once, you can start there: use Left/Right on the
+    title screen (you get gear and coins to match).
   - Coins are worth more the higher you are when you grab them (up to 65!).
   - Hit the ? blocks from below at the top of a jump.
   - Shell Tortoises block your sword from the front: hit them from behind.

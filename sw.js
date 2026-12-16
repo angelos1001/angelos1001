@@ -1,6 +1,6 @@
 // Offline support: cache the whole game on first visit, then serve it from the cache.
-const CACHE = 'sword-adventure-v2';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png', ...['title', 'meadow', 'dunes', 'keep', 'volcano', 'wyvern', 'golem', 'ending'].map(n => `./music/${n}.js`)];
+const CACHE = 'sword-adventure-v3';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-64.png', ...['title', 'meadow', 'dunes', 'keep', 'volcano', 'frost', 'caverns', 'sky', 'citadel', 'wyvern', 'golem', 'ending'].map(n => `./music/${n}.js`)];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
