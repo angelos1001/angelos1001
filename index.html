@@ -877,7 +877,7 @@ function updHero(dt) {
   if (h.ground && Math.abs(h.vx) > 12) {
     h.walk += dt * Math.abs(h.vx) / 10;
     const ph = walkPhase(h);
-    if (ph !== h.lastPh && ph % 2 === 0 && Math.abs(h.vx) > 70) G.parts.push({ x: h.x + h.w / 2 - h.face * 8, y: h.y + h.h - 2, vx: -h.face * 20, vy: -15, life: 0.3, c: 'rgba(230,220,200,.8)', sz: 2 });
+    if (ph !== h.lastPh && ph % 2 === 1 && Math.abs(h.vx) > 70) G.parts.push({ x: h.x + h.w / 2 - h.face * 8, y: h.y + h.h - 2, vx: -h.face * 20, vy: -15, life: 0.3, c: 'rgba(230,220,200,.8)', sz: 2 });
     h.lastPh = ph;
   } else h.lastPh = -1;
   if (h.ground && solid(Math.floor(h.x / T), Math.floor((h.y + h.h + 1) / T)) && solid(Math.floor((h.x + h.w) / T), Math.floor((h.y + h.h + 1) / T))) { h.safeX = h.x; h.safeY = h.y; }
@@ -1402,12 +1402,22 @@ function drawHero(cam) {
   const boot = ['#7a4a22', '#3a7bd5', '#e0f0ff'][h.boots], bootFar = ['#5a3416', '#2a5aa8', '#a8c0d8'][h.boots];
   const armor = ['#3a7bd5', '#8a5a32', '#9aa3b5', '#d8dde8'][h.armor], helm = ['#c8463a', '#c8463a', '#9aa3b5', '#ffcc33'][h.armor];
   const pants = '#4a3a5a', pantsFar = '#2e2440', skin = '#f5c89a';
-  // ---- pose: 4-frame walk cycle, idle breathing, jump / fall ----
-  const moving = h.ground && Math.abs(h.vx) > 12;
-  const ph = moving ? walkPhase(h) : -1;
+  // ---- pose: smooth, speed-scaled walk/run cycle, breathing, blinking, jump / fall ----
+  const spd = Math.abs(h.vx), moving = h.ground && spd > 6;
+  const sAmt = h.ground ? clamp(spd / (110 + h.boots * 18), 0, 1) : 0; // 0 = standing still, 1 = full run
+  const cyc = h.walk * 1.335, sn = Math.sin(cyc);
+  const q = v => Math.round(v * 2) / 2; // snap to whole screen pixels
   let bob = 0, arm = 0;
-  if (moving) { bob = ph % 2 ? -0.5 : 0; arm = ph === 0 ? 1 : ph === 2 ? -1 : 0; }
+  if (moving) { bob = q(-0.9 * Math.max(0.55, sAmt) * (1 - Math.abs(sn))); arm = sn * sAmt; } // rise as legs pass, arms swing opposite
   else if (h.ground) bob = Math.floor(G.t * 1.6) % 2 ? -0.5 : 0; // breathing
+  const legAt = (near, phase) => { // one leg: thigh, shin and boot; the knee lifts and bends forward on the swing
+    const pc = near ? pants : pantsFar, bc = near ? boot : bootFar, hip = near ? 5 : 2.5, a = Math.max(0.55, sAmt);
+    const st = Math.sin(phase), sw = Math.max(0, Math.cos(phase));
+    const fx = q(hip + st * 2.7 * a), lift = q(sw * 1.9 * a), kx = q(hip + st * 1.3 * a + sw * 0.9 * a);
+    P(hip, 10 + bob * 0.5, 2, 1.5, pc);
+    P(kx, 11 - lift * 0.5, 2, 1.5, pc);
+    P(fx - (near ? 0.5 : 1), 12 - lift, 3, 2, bc);
+  };
   // legs: far leg (darker) drawn first, near leg on top
   const leg = (near, pose) => {
     const pc = near ? pants : pantsFar, bc = near ? boot : bootFar;
@@ -1420,15 +1430,12 @@ function drawHero(cam) {
   };
   if (!h.ground) { if (h.vy < 0) { leg(false, 'hang'); leg(true, 'tuck'); } else { leg(false, 'back'); leg(true, 'fwd'); } }
   else if (!moving) { leg(false, 'stand'); leg(true, 'stand'); }
-  else if (ph === 0) { leg(false, 'back'); leg(true, 'fwd'); }
-  else if (ph === 1) { leg(false, 'lift'); leg(true, 'stand'); }
-  else if (ph === 2) { leg(true, 'back'); leg(false, 'fwd'); }
-  else { leg(true, 'lift'); leg(false, 'stand'); }
+  else { legAt(false, cyc + Math.PI); legAt(true, cyc); }
   // far arm swings opposite the near leg
   if (!h.shield || h.block) P(0 - arm * 0.5, 7 + bob, 1, 3, skin);
   // body + head (bob up and down while walking)
   P(1, 6 + bob, 8, 4, armor); P(1, 9 + bob, 8, 1, '#5a3a1a'); P(1, 10 + bob, 8, 1, armor);
-  P(2, 1 + bob, 6, 5, skin); P(6, 3 + bob, 1, 1, '#000'); if (moving) P(7, 4 + bob, 1, 1, '#e8a87a');
+  P(2, 1 + bob, 6, 5, skin); P(6, 3 + bob, 1, (G.t + h.x * 0.01) % 3.7 < 0.13 ? 0.5 : 1, '#000'); if (moving && sAmt > 0.6) P(7, 4 + bob, 1, 1, '#e8a87a'); // blinks now and then
   P(1, 0 + bob, 8, 2, helm); P(1, 2 + bob, 1, 2, helm); P(4, -2 + bob, 2, 2, helm);
   if (moving || !h.ground) P(3, -2.5 + bob, 1, 1, helm); // plume flutters
   const blade = SW(h).blade, blen = SW(h).len;
