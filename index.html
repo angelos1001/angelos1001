@@ -16,6 +16,7 @@
 <style>
   :root{--bg:#120d1f;--panel:#1f1733;--panel2:#2b2147;--ink:#f6ecd0;--dim:#a99fc0;--gold:#ffcc33;--accent:#e2574c;--ok:#5fd17a}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Courier New",ui-monospace,monospace;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+  [hidden]{display:none!important} /* hidden must win over display:flex rules (weather chips, forms) */
   *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   button{touch-action:manipulation}
   #wrap{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center}
