@@ -841,9 +841,19 @@ function updHero(dt) {
   const sp = (110 + h.boots * 18) * (h.block ? 0.35 : 1);
   const dir = (key('right') ? 1 : 0) - (key('left') ? 1 : 0);
   if (h.kb > 0) h.kb -= dt;
-  else { h.vx += (dir * sp - h.vx) * Math.min(1, dt * (h.ground ? 16 : 9)); if (dir) h.face = dir; }
-  if (tap('jump') && h.ground) { h.vy = -(310 + h.boots * 24); SFX.jump(); h.sx = 0.75; h.sy = 1.28; puff(h.x + h.w / 2, h.y + h.h, 'rgba(230,220,200,.8)', 4, 40); }
-  if (!key('jump') && h.vy < -130) h.vy = -130;
+  else { // momentum: accelerate, brake and skid instead of snapping to full speed
+    const ACC = h.ground ? 1100 : 650, DEC = h.ground ? 1300 : 260, TURN = h.ground ? 2200 : 900;
+    if (dir) {
+      const turning = h.vx * dir < 0, a = turning ? TURN : ACC;
+      if (turning && h.ground && Math.abs(h.vx) > 70 && Math.random() < 0.5) G.parts.push({ x: h.x + h.w / 2 - dir * 6, y: h.y + h.h - 2, vx: -dir * 30, vy: -25, life: 0.3, c: 'rgba(230,220,200,.85)', sz: 2 });
+      h.vx = h.vx * dir < sp ? Math.min(sp, h.vx * dir + a * dt) * dir : h.vx - Math.sign(h.vx) * Math.min(Math.abs(h.vx) - sp, DEC * dt);
+      h.face = dir;
+    } else h.vx -= Math.sign(h.vx) * Math.min(Math.abs(h.vx), DEC * dt);
+  }
+  // forgiving jumps: coyote time after leaving a ledge, and a short buffer before landing
+  h.coyote = h.ground ? 0.1 : Math.max(0, (h.coyote || 0) - dt);
+  h.jbuf = tap('jump') ? 0.13 : Math.max(0, (h.jbuf || 0) - dt);
+  if (h.jbuf > 0 && h.coyote > 0 && h.vy >= -10) { h.vy = -(310 + h.boots * 24); h.jbuf = 0; h.coyote = 0; h.ground = false; SFX.jump(); h.sx = 0.75; h.sy = 1.28; puff(h.x + h.w / 2, h.y + h.h, 'rgba(230,220,200,.8)', 4, 40); }
   if (tap('atk') && h.atk <= 0 && !h.block) {
     h.atk = 0.26; h.swing++; SFX.swing();
     if (h.sword >= 6) G.waves.push({ x: h.face > 0 ? h.x + h.w : h.x - 20, y: h.y, w: 20, h: 26, vx: h.face * 290, life: 0.5, hits: [], col: SW(h).glow, face: h.face });
@@ -853,12 +863,15 @@ function updHero(dt) {
   if (h.inv > 0) h.inv -= dt;
   if (tap('cloak')) { if (h.cloaks > 0 && h.cloak <= 0) { h.cloaks--; h.cloak = 6; SFX.cloak(); puff(h.x + h.w / 2, h.y + h.h / 2, '#c8b0ff', 14, 90); banner('INVISIBLE!', 1.2); } else SFX.nope(); }
   if (h.cloak > 0) { h.cloak -= dt; if (h.cloak <= 0) { puff(h.x + h.w / 2, h.y + h.h / 2, '#c8b0ff', 10, 70); SFX.cloak(); } }
-  h.vy = Math.min(h.vy + GRAV * dt, 480);
+  // smooth variable jump height: release early = stronger gravity; slight hang at the apex; quicker fall
+  const gm = h.vy < 0 ? (key('jump') ? (h.vy > -70 ? 0.6 : 1) : 2.4) : (h.vy < 70 && key('jump') ? 0.7 : 1.25);
+  h.vy = Math.min(h.vy + GRAV * gm * dt, 520);
   const pvy = h.vy; move(h, dt);
   if (h.ground && !h.wasGround && pvy > 200) { // landing: squash + dust
     h.sx = 1.3; h.sy = 0.74;
     for (const d of [-1, 1]) for (let i = 0; i < 3; i++) G.parts.push({ x: h.x + h.w / 2 + d * 6, y: h.y + h.h - 2, vx: d * (40 + Math.random() * 50), vy: -20 - Math.random() * 30, life: 0.35, c: 'rgba(230,220,200,.85)', sz: 2 + (Math.random() * 2 | 0) });
   }
+  h.lean = (h.lean || 0) + ((h.ground ? clamp(h.vx / 130, -1, 1) * 0.07 : 0) - (h.lean || 0)) * Math.min(1, dt * 10);
   h.wasGround = h.ground; h.sx = (h.sx || 1) + (1 - (h.sx || 1)) * Math.min(1, dt * 12); h.sy = (h.sy || 1) + (1 - (h.sy || 1)) * Math.min(1, dt * 12);
   if (h.ground) h.groundY = h.y + h.h;
   if (h.ground && Math.abs(h.vx) > 12) {
@@ -1250,9 +1263,10 @@ function update(dt) {
   updEnemies(dt); updWaves(dt); updCoins(dt); updShots(dt); updParts(dt);
   if (G.princess && G.princess.free && G.princess.lift < 60) G.princess.lift += dt * 40;
   const h = G.hero, maxCam = G.lvl.L * T - W;
-  let target = h.x + h.w / 2 - W / 2 + h.face * 30;
+  G.look = (G.look || 0) + (h.face * 34 + h.vx * 0.12 - (G.look || 0)) * Math.min(1, dt * 2.5);
+  let target = h.x + h.w / 2 - W / 2 + G.look;
   if (G.bossOn) target = G.arenaX * T;
-  G.cam += (clamp(target, 0, maxCam) - G.cam) * Math.min(1, dt * 5);
+  G.cam += (clamp(target, 0, maxCam) - G.cam) * Math.min(1, dt * 6);
   if (G.clearT > 0) {
     G.clearT -= dt;
     if (G.clearT <= 0) {
@@ -1382,7 +1396,7 @@ const walkPhase = h => Math.floor(h.walk * 0.85) % 4;
 function drawHero(cam) {
   const h = G.hero; if (h.inv > 0 && Math.floor(G.t * 20) % 2 && G.state === 'play') return;
   if (h.cloak > 0) ctx.globalAlpha = h.cloak < 1.5 && Math.floor(G.t * 10) % 2 ? 0.6 : 0.28;
-  ctx.save(); { const fx = Math.round(h.x - cam) + h.w / 2, fy = Math.round(h.y) + h.h; ctx.translate(fx, fy); ctx.scale(h.sx || 1, h.sy || 1); ctx.translate(-fx, -fy); }
+  ctx.save(); { const fx = Math.round(h.x - cam) + h.w / 2, fy = Math.round(h.y) + h.h; ctx.translate(fx, fy); ctx.rotate(h.lean || 0); ctx.scale(h.sx || 1, h.sy || 1); ctx.translate(-fx, -fy); }
   const x = Math.round(h.x - cam), y = Math.round(h.y), f = h.face;
   const P = (dx, dy, w, hh, c) => R(f > 0 ? x + dx * HS : x + h.w - (dx + w) * HS, y + dy * HS, w * HS, hh * HS, c);
   const boot = ['#7a4a22', '#3a7bd5', '#e0f0ff'][h.boots], bootFar = ['#5a3416', '#2a5aa8', '#a8c0d8'][h.boots];
