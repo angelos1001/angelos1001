@@ -562,7 +562,7 @@ window.MLSA_TRACK = (n, b64) => { Tracks.raw[n] = b64; };
 function wantedSong() {
   if (G.state === 'ending') return 'ending';
   if (G.state === 'scores' || G.state === 'name') return 'title';
-  if (G.state === 'title' || G.state === 'win') return 'title';
+  if (G.state === 'title' || G.state === 'win' || G.state === 'heroes') return 'title';
   if (G.state === 'dead' || G.clearT > 0) return null;
   if (G.boss) return G.boss.mini ? 'miniboss' : 'boss';
   return G.lvl.theme.song;
@@ -599,7 +599,8 @@ document.querySelectorAll('#touch button').forEach(b => {
   b.addEventListener('pointerdown', e => { e.preventDefault(); audio(); b.setPointerCapture(e.pointerId); press(k); });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, () => release(k)));
 });
-cv.addEventListener('pointerdown', () => { audio(); if (G.state === 'pause') { Tracks.toggleStyle(); return; } if (G.state !== 'play') press('start'); setTimeout(() => release('start'), 50); });
+cv.addEventListener('pointerdown', e => { audio();
+  if (G.state === 'heroes') { const r = cv.getBoundingClientRect(), slot = heroSlotAt((e.clientX - r.left) / r.width * W); if (slot >= 0) { if (slot === G.heroPick) { press('start'); setTimeout(() => release('start'), 50); } else { G.heroPick = slot; SFX.bump(); } } return; } if (G.state === 'pause') { Tracks.toggleStyle(); return; } if (G.state !== 'play') press('start'); setTimeout(() => release('start'), 50); });
 // stop text selection, long-press menus, double-tap zoom and pinch zoom from interfering with play
 ['selectstart', 'contextmenu', 'dragstart', 'gesturestart', 'dblclick'].forEach(ev => document.addEventListener(ev, e => { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); }, { passive: false }));
 document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('#shop')) e.preventDefault(); }, { passive: false });
@@ -1259,7 +1260,15 @@ function update(dt) {
     const top = Math.max(1, Math.min(THEMES.length, store.get('coinblade.maxStage', 1)));
     G.sel = clamp(G.sel || top, 1, top);
     if (tap('left')) { G.sel = G.sel > 1 ? G.sel - 1 : top; SFX.bump(); } if (tap('right')) { G.sel = G.sel < top ? G.sel + 1 : 1; SFX.bump(); }
-    if (tap('start') || tap('jump') || tap('atk')) newGame(G.sel);
+    if (tap('start') || tap('jump') || tap('atk')) { G.state = 'heroes'; G.heroPick = HERO_SEL; SFX.door(); }
+    return;
+  }
+  if (G.state === 'heroes') {
+    G.cam = (G.t * 30) % ((G.lvl.L - 40) * T);
+    if (tap('left')) { G.heroPick = (G.heroPick + HEROES.length - 1) % HEROES.length; SFX.bump(); }
+    if (tap('right')) { G.heroPick = (G.heroPick + 1) % HEROES.length; SFX.bump(); }
+    if (tap('esc')) { G.state = 'title'; return; }
+    if (tap('start') || tap('jump') || tap('atk')) { HERO_SEL = G.heroPick; store.set('coinblade.hero', HERO_SEL); SFX.buy(); newGame(G.sel); }
     return;
   }
   if (G.state === 'ending') {
@@ -1411,15 +1420,25 @@ function drawCoin(c, cam) {
   roundCoin(x + c.w / 2, y + c.h / 2, Math.max(1.2, (c.w / 2) * spin), c.h / 2, big ? '#ff9e2c' : '#ffcc33', big ? '#d06a10' : '#e0a000', spin);
 }
 const walkPhase = h => Math.floor(h.walk * 0.85) % 4;
-function drawHero(cam) {
-  const h = G.hero; if (h.inv > 0 && Math.floor(G.t * 20) % 2 && G.state === 'play') return;
+// Playable heroes: colours + headgear/extras. Armor upgrades add shoulder pads & a chest plate on top.
+const HEROES = [
+  { id: 'knight', name: 'SIR PIP', desc: 'Brave knight', tunic: null, pants: '#4a3a5a', skin: '#f5c89a' },
+  { id: 'ranger', name: 'FERN', desc: 'Forest ranger', tunic: '#5a8a3a', pants: '#5a4030', skin: '#f2c49a', hood: '#2f7a3a', cape: '#2a5a30' },
+  { id: 'valkyrie', name: 'ASTRID', desc: 'Sky valkyrie', tunic: '#7a4ab8', pants: '#3a3060', skin: '#f8d0b0', hair: '#ffd84a' },
+  { id: 'ninja', name: 'KAGE', desc: 'Shadow ninja', tunic: '#23233a', pants: '#1a1a2a', skin: '#e8b890', band: '#e03a3a' },
+  { id: 'viking', name: 'BJORN', desc: 'Mighty viking', tunic: '#8a5a32', pants: '#4a3a2a', skin: '#f0b890', beard: '#e07a2a' },
+  { id: 'robot', name: 'BOLT', desc: 'Robot knight', tunic: '#6a7a94', pants: '#4a5468', skin: '#9aa3b5', visor: '#5affe8' },
+];
+let HERO_SEL = clamp(store.get('coinblade.hero', 0) | 0, 0, HEROES.length - 1);
+function drawHero(cam, hh) {
+  const h = hh || G.hero, HD = HEROES[h.skin != null ? h.skin : HERO_SEL]; if (h.inv > 0 && Math.floor(G.t * 20) % 2 && G.state === 'play') return;
   if (h.cloak > 0) ctx.globalAlpha = h.cloak < 1.5 && Math.floor(G.t * 10) % 2 ? 0.6 : 0.28;
   ctx.save(); { const fx = Math.round(h.x - cam) + h.w / 2, fy = Math.round(h.y) + h.h; ctx.translate(fx, fy); ctx.rotate(h.lean || 0); ctx.scale(h.sx || 1, h.sy || 1); ctx.translate(-fx, -fy); }
   const x = Math.round(h.x - cam), y = Math.round(h.y), f = h.face;
   const P = (dx, dy, w, hh, c) => R(f > 0 ? x + dx * HS : x + h.w - (dx + w) * HS, y + dy * HS, w * HS, hh * HS, c);
   const boot = ['#7a4a22', '#3a7bd5', '#e0f0ff'][h.boots], bootFar = ['#5a3416', '#2a5aa8', '#a8c0d8'][h.boots];
-  const armor = ['#3a7bd5', '#8a5a32', '#9aa3b5', '#d8dde8'][h.armor], helm = ['#c8463a', '#c8463a', '#9aa3b5', '#ffcc33'][h.armor];
-  const pants = '#4a3a5a', pantsFar = '#2e2440', skin = '#f5c89a';
+  const armorCol = ['#3a7bd5', '#8a5a32', '#9aa3b5', '#d8dde8'][h.armor], helm = ['#c8463a', '#c8463a', '#9aa3b5', '#ffcc33'][h.armor];
+  const armor = HD.tunic || armorCol, pants = HD.pants, pantsFar = shade(HD.pants, '#000000'), skin = HD.skin;
   // ---- pose: smooth, speed-scaled walk/run cycle, breathing, blinking, jump / fall ----
   const spd = Math.abs(h.vx), moving = h.ground && spd > 6;
   const sAmt = h.ground ? clamp(spd / (110 + h.boots * 18), 0, 1) : 0; // 0 = standing still, 1 = full run
@@ -1449,13 +1468,30 @@ function drawHero(cam) {
   if (!h.ground) { if (h.vy < 0) { leg(false, 'hang'); leg(true, 'tuck'); } else { leg(false, 'back'); leg(true, 'fwd'); } }
   else if (!moving) { leg(false, 'stand'); leg(true, 'stand'); }
   else { legAt(false, cyc + Math.PI); legAt(true, cyc); }
+  const flow = moving ? sAmt : !h.ground ? 0.8 : 0, wave = Math.round(Math.sin(G.t * 12) * flow); // capes, braids & scarf tails stream behind
+  if (HD.cape) { P(-1 - flow * 2, 6 + bob, 2, 6 - flow * 2, HD.cape); P(-2 - flow * 3, 8 + bob + wave * 0.5, 2, 3, HD.cape); }
+  if (HD.hair) { P(0 - flow, 2 + bob, 2, 4, HD.hair); P(-1 - flow * 2, 5 + bob + wave * 0.5, 2, 3, HD.hair); P(-1 - flow * 2, 8 + bob + wave * 0.5, 2, 1, '#c8463a'); }
   // far arm swings opposite the near leg
-  if (!h.shield || h.block) P(0 - arm * 0.5, 7 + bob, 1, 3, skin);
-  // body + head (bob up and down while walking)
-  P(1, 6 + bob, 8, 4, armor); P(1, 9 + bob, 8, 1, '#5a3a1a'); P(1, 10 + bob, 8, 1, armor);
-  P(2, 1 + bob, 6, 5, skin); P(6, 3 + bob, 1, (G.t + h.x * 0.01) % 3.7 < 0.13 ? 0.5 : 1, '#000'); if (moving && sAmt > 0.6) P(7, 4 + bob, 1, 1, '#e8a87a'); // blinks now and then
-  P(1, 0 + bob, 8, 2, helm); P(1, 2 + bob, 1, 2, helm); P(4, -2 + bob, 2, 2, helm);
-  if (moving || !h.ground) P(3, -2.5 + bob, 1, 1, helm); // plume flutters
+  if (!h.shield || h.block) P(0 - arm * 0.5, 7 + bob, 1, 3, HD.id === 'robot' ? '#4a5468' : skin);
+  // body (+ armor upgrades as shoulder pads / chest plate)
+  P(1, 6 + bob, 8, 4, armor); P(1, 9 + bob, 8, 1, HD.id === 'ninja' ? HD.band : '#5a3a1a'); P(1, 10 + bob, 8, 1, armor);
+  if (HD.tunic && h.armor >= 1) { P(1, 6 + bob, 2, 1, armorCol); P(7, 6 + bob, 2, 1, armorCol); if (h.armor >= 2) P(3, 7 + bob, 4, 2, armorCol); if (h.armor >= 3) P(4, 7 + bob, 2, 1, '#ffcc33'); }
+  if (HD.id === 'viking') P(1, 6 + bob, 8, 1, '#e8dcc0');
+  if (HD.id === 'robot') { P(2, 7 + bob, 1, 1, '#c8d0dc'); P(7, 7 + bob, 1, 1, '#c8d0dc'); }
+  // head
+  const eyeOpen = (G.t + h.x * 0.01) % 3.7 >= 0.13, blush = moving && sAmt > 0.6;
+  if (HD.id === 'robot') {
+    P(1, 0 + bob, 8, 6, '#9aa3b5'); P(1, 0 + bob, 8, 1, '#c8d0dc'); P(2, 2 + bob, 6, 2, '#141a2a');
+    const sx = 2 + Math.round((Math.sin(G.t * 3) + 1) * 2); P(sx, 2 + bob, 2, 2, HD.visor);
+    P(4, -3 + bob, 1, 3, '#6a7280'); P(4, -4 + bob, 1, 1, Math.floor(G.t * 2) % 2 ? '#ff4a4a' : '#5a1a1a');
+  } else {
+    P(2, 1 + bob, 6, 5, skin); P(6, 3 + bob, 1, eyeOpen ? 1 : 0.5, '#000'); if (blush) P(7, 4 + bob, 1, 1, '#e8a87a');
+    if (HD.id === 'knight') { P(1, 0 + bob, 8, 2, helm); P(1, 2 + bob, 1, 2, helm); P(4, -2 + bob, 2, 2, helm); if (moving || !h.ground) P(3, -2.5 + bob, 1, 1, helm); }
+    else if (HD.id === 'ranger') { P(1, -1 + bob, 8, 2, HD.hood); P(1, 1 + bob, 2, 5, HD.hood); P(-1 - flow, 0 + bob, 2, 2, HD.hood); P(3, 4 + bob, 1, 1, '#d8905a'); P(5, 4 + bob, 1, 1, '#d8905a'); }
+    else if (HD.id === 'valkyrie') { P(1, 0 + bob, 8, 2, HD.hair); P(1, 2 + bob, 1, 3, HD.hair); P(1, -1 + bob, 8, 2, '#c8ccd8'); P(1, -1 + bob, 8, 1, '#ffffff'); P(-1, -3 + bob, 2, 3, '#ffffff'); P(-2, -4 + bob, 2, 2, '#e8ecf4'); }
+    else if (HD.id === 'ninja') { P(1, -1 + bob, 8, 3, '#23233a'); P(1, 2 + bob, 1, 4, '#23233a'); P(2, 4 + bob, 6, 2, '#23233a'); P(1, 1 + bob, 8, 1, HD.band); P(-2 - flow, 1 + bob + wave * 0.5, 3, 1, HD.band); P(-4 - flow * 2, 2 + bob - wave * 0.5, 2, 1, HD.band); }
+    else if (HD.id === 'viking') { P(2, 4 + bob, 6, 3, HD.beard); P(3, 7 + bob, 4, 1, shade(HD.beard, '#000000')); P(4, 4 + bob, 3, 1, '#c86a3a'); P(1, -1 + bob, 8, 3, '#8a8a96'); P(1, -1 + bob, 8, 1, '#b8b8c4'); P(1, 2 + bob, 1, 2, '#8a8a96'); P(0, -3 + bob, 1, 3, '#f0e6c8'); P(-1, -4 + bob, 1, 1, '#f0e6c8'); P(9, -3 + bob, 1, 3, '#f0e6c8'); P(10, -4 + bob, 1, 1, '#f0e6c8'); }
+  }
   const blade = SW(h).blade, blen = SW(h).len;
   if (h.atk > 0) {
     const p = 1 - h.atk / 0.26;
@@ -1617,6 +1653,26 @@ function drawScores() {
   });
   if (Math.floor(G.t * 2) % 2) text('Press Enter / tap to continue', W / 2, H - 20, 9, '#ffcc33', 'center');
 }
+const heroSlot = () => Math.min(78, (W - 24) / HEROES.length);
+function heroSlotAt(lx) { const sw = heroSlot(), x0 = W / 2 - sw * HEROES.length / 2, i = Math.floor((lx - x0) / sw); return i >= 0 && i < HEROES.length ? i : -1; }
+function drawHeroSelect() {
+  R(0, 0, W, H, 'rgba(10,6,24,.62)');
+  text('CHOOSE YOUR HERO', W / 2, 18, 20, '#ffcc33', 'center');
+  const sw = heroSlot(), x0 = W / 2 - sw * HEROES.length / 2, cy = 70, ch = 120;
+  HEROES.forEach((hd, i) => {
+    const x = x0 + i * sw, on = i === G.heroPick;
+    R(x + 3, cy, sw - 6, ch, on ? 'rgba(255,204,51,.22)' : 'rgba(255,255,255,.06)');
+    if (on) { R(x + 3, cy, sw - 6, 2, '#ffcc33'); R(x + 3, cy + ch - 2, sw - 6, 2, '#ffcc33'); R(x + 3, cy, 2, ch, '#ffcc33'); R(x + sw - 5, cy, 2, ch, '#ffcc33'); }
+    const k = 1.7, fx = x + sw / 2, fy = cy + 92;
+    const fake = { skin: i, x: fx - 10, y: fy - 28, w: 20, h: 28, vx: on ? 90 : 0, vy: 0, face: 1, ground: true, walk: G.t * 9, inv: 0, cloak: 0, armor: 0, boots: 0, sword: 0, shield: 0, shieldHp: 0, atk: 0, block: false, sx: 1, sy: 1, lean: on ? 0.05 : 0 };
+    R(fx - 14, fy, 28, 3, 'rgba(0,0,0,.35)');
+    ctx.save(); ctx.translate(fx, fy); ctx.scale(k, k); ctx.translate(-fx, -fy); drawHero(0, fake); ctx.restore();
+    text(hd.name, fx, cy + ch + 6, 8, on ? '#ffcc33' : '#e8e0ff', 'center');
+  });
+  text(HEROES[G.heroPick].desc, W / 2, cy + ch + 22, 9, '#9fe8ff', 'center');
+  const touch = matchMedia('(pointer:coarse)').matches;
+  if (Math.floor(G.t * 2) % 2) text(touch ? 'Tap a hero · tap again to start' : '◀ ▶ choose · ENTER to start · ESC back', W / 2, H - 22, 9, '#ffcc33', 'center');
+}
 function drawHeart(x, y, fill) {
   const shape = [[1, 0, 2], [5, 0, 2], [0, 1, 8], [0, 2, 8], [0, 3, 8], [1, 4, 6], [2, 5, 4], [3, 6, 2]];
   for (const [dx, dy, w] of shape) R(x + dx - 1, y + dy - 1, w + 2, 3, '#000');
@@ -1664,7 +1720,7 @@ function draw() {
   drawDecor(cam);
   for (const d of G.lvl.doors) drawDoor(d, cam);
   for (const c of G.coins) drawCoin(c, cam);
-  if (G.state !== 'title') {
+  if (G.state !== 'title' && G.state !== 'heroes') {
     for (const e of G.enemies) drawEnemy(e, cam);
     for (const w of G.waves) {
       const cx = w.x + w.w / 2 - cam - w.face * 6, cy = w.y + w.h / 2;
@@ -1703,6 +1759,7 @@ function draw() {
   drawLighting(th);
   postFX(th);
   if (G.state === 'scores' || G.state === 'name') { drawScores(); return; }
+  if (G.state === 'heroes') { drawHeroSelect(); return; }
   if (G.state === 'title') {
     R(0, 0, W, H, 'rgba(10,6,24,.45)');
     text('MY LITTLE', W / 2, 36, 18, '#fff', 'center'); text('SWORD ADVENTURE', W / 2, 58, 30, '#ffcc33', 'center');
@@ -1782,7 +1839,7 @@ function drawForeground(th, cam) { // dark silhouettes closer than the action (1
 }
 function collectLights(cam) {
   const L = BG_LIGHTS.slice(), h = G.hero, fx = G.lvl.theme.fx, on = (x) => x > -60 && x < W + 60;
-  if (G.state !== 'title') {
+  if (G.state !== 'title' && G.state !== 'heroes') {
     L.push({ x: h.x - cam + h.w / 2, y: h.y + h.h / 2, r: fx.dark > 0.3 ? 105 : 60, c: '255,226,180', a: 0.95, cut: true });
     if (SW(h).glow) L.push({ x: h.x - cam + h.w / 2 + h.face * 12, y: h.y + 12, r: 34, c: hexRgb(SW(h).glow), a: 0.8 });
     for (const e of G.enemies) { const x = e.x - cam + e.w / 2; if (!on(x) || e.hidden) continue;
