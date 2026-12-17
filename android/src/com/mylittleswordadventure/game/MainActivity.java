@@ -97,6 +97,11 @@ public class MainActivity extends Activity {
     /** Battery & CPU temperature for the title screen. */
     class DeviceTemps {
         @JavascriptInterface
+        public void exitApp() { // the game's Quit button
+            runOnUiThread(new Runnable() { @Override public void run() { finishAndRemoveTask(); } });
+        }
+
+        @JavascriptInterface
         public String deviceTemps() {
             String battery = "null", cpu = "null";
             int thermal = -1;

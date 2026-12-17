@@ -23,6 +23,8 @@
   .modal{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
   .modal.open{display:flex}
   .namebox{width:min(440px,100%);text-align:center}
+  .qbtns{display:flex;gap:10px;margin-top:8px}.qbtns button{flex:1;padding:12px;border:2px solid #000;font:inherit;font-weight:bold;cursor:pointer}
+  #quitNo{background:var(--ok);color:#000}#quitYes{background:var(--accent);color:#fff}
   #nameInput{-webkit-user-select:text;user-select:text;width:100%;box-sizing:border-box;font:bold 24px 'Courier New',monospace;letter-spacing:3px;text-transform:uppercase;text-align:center;padding:10px;margin:6px 0 12px;background:#000;color:var(--gold);border:3px solid var(--gold);outline:none}
   #nameOk{width:100%;padding:10px;background:var(--ok);color:#000;border:2px solid #000;font:inherit;font-weight:bold;cursor:pointer}
   #shop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
@@ -77,6 +79,14 @@
     <button id="fs" aria-label="Toggle fullscreen" title="Fullscreen (F)"></button>
     <button id="pauseBtn" aria-label="Pause" title="Pause (P)">&#10074;&#10074;</button>
     <button id="scoresBtn" aria-label="High scores" title="High scores (H)">&#127942;</button>
+    <button id="quitBtn" aria-label="Quit" title="Quit (Q)">&#128682;</button>
+  </div>
+  <div id="quitBox" class="modal" role="dialog" aria-label="Quit">
+    <div class="shopbox namebox">
+      <h2 id="quitTitle">&#128682; QUIT TO TITLE?</h2>
+      <p class="purse" id="quitText">Your progress in this land will be lost. Coins you collected still count for the high score table.</p>
+      <div class="qbtns"><button id="quitNo">KEEP PLAYING</button><button id="quitYes">QUIT</button></div>
+    </div>
   </div>
   <div id="nameEntry" class="modal" role="dialog" aria-label="New high score">
     <div class="shopbox namebox">
@@ -372,6 +382,29 @@ if (!(wrapEl.requestFullscreen || wrapEl.webkitRequestFullscreen)) fsBtn.style.d
 fsBtn.addEventListener('click', e => { e.stopPropagation(); toggleFS(); fsBtn.blur(); });
 updFS();
 // ---------- pause button ----------
+// ---------- quit: back to the title from a run, or close the Android app from the title ----------
+const quitBtn = document.getElementById('quitBtn'), quitBox = document.getElementById('quitBox');
+const canExitApp = () => !!(window.SwordAndroid && window.SwordAndroid.exitApp);
+function askQuit() {
+  if (G.state === 'name' || G.state === 'shop' || quitBox.classList.contains('open')) return;
+  const inRun = G.state === 'play' || G.state === 'pause';
+  if (!inRun && !canExitApp()) return;
+  G.quitFrom = G.state; if (G.state === 'play') G.state = 'pause';
+  document.getElementById('quitTitle').innerHTML = inRun ? '&#128682; QUIT TO TITLE?' : '&#128682; EXIT GAME?';
+  document.getElementById('quitText').textContent = inRun ? 'Your progress in this land will be lost. Coins you collected still count for the high score table.' : 'Thanks for playing! Your high scores and settings are saved.';
+  document.getElementById('quitNo').textContent = inRun ? 'KEEP PLAYING' : 'STAY';
+  for (const k in down) down[k] = false; quitBox.classList.add('open'); SFX.door();
+}
+function closeQuit(quit) {
+  quitBox.classList.remove('open'); for (const k in down) down[k] = false;
+  if (!quit) { if (G.quitFrom === 'play') G.state = 'play'; return; }
+  SFX.door();
+  if (G.quitFrom === 'play' || G.quitFrom === 'pause') { G.boss = null; G.bossOn = false; G.shots = []; finishGame(false); if (G.state === 'scores' && G.newRank < 0) G.state = 'title'; }
+  else if (canExitApp()) { try { Music.out && Music.out.gain.setTargetAtTime(0, AC.currentTime, 0.1); } catch (e) {} setTimeout(() => window.SwordAndroid.exitApp(), 250); }
+}
+quitBtn.addEventListener('click', e => { e.stopPropagation(); quitBtn.blur(); askQuit(); });
+document.getElementById('quitNo').addEventListener('click', () => closeQuit(false));
+document.getElementById('quitYes').addEventListener('click', () => closeQuit(true));
 const pauseBtn = document.getElementById('pauseBtn');
 pauseBtn.addEventListener('click', e => { e.stopPropagation(); pauseBtn.blur(); if (G.state === 'play') G.state = 'pause'; else if (G.state === 'pause') G.state = 'play'; });
 // ---------- high score table ----------
@@ -423,7 +456,7 @@ async function wxFetch() { // one request for your place (if set) and New York
     if (WX.src) { WX.data = { ...cur(0), place: WX.src.name || '' }; store.set('coinblade.wxData', WX.data); }
     WX.ny = cur(pts.length - 1); store.set('coinblade.wxNY', WX.ny);
     wxShow();
-  } catch (e) { WX.data ? wxShow() : wxShow(WX.src ? '🌡 Weather offline' : ''); }
+  } catch (e) { if (!WX.data && !WX.ny) { WX.unreachable = true; wxBtn.hidden = true; document.getElementById('wxEdit').hidden = true; wxForm.hidden = true; } else wxShow(); }
   WX.busy = false;
 }
 function wxAskCity() { wxForm.hidden = false; wxCity.value = WX.src && WX.src.name || ''; setTimeout(() => wxCity.focus(), 30); }
@@ -462,6 +495,7 @@ devShow(); setInterval(() => { if (G.state === 'title') devShow(); }, 4000);
 const titleWeather = () => { const c = WX.data && WX.data.code; return c == null ? null : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95 ? 'rain' : null; };
 function syncButtons() {
   scoresBtn.style.display = G.state === 'title' || G.state === 'scores' ? '' : 'none';
+  quitBtn.style.display = G.state === 'play' || G.state === 'pause' || (G.state === 'title' && canExitApp()) ? '' : 'none';
   pauseBtn.style.display = G.state === 'play' || G.state === 'pause' ? '' : 'none';
   wxEl.hidden = G.state !== 'title';
   const ic = G.state === 'pause' ? '&#9654;' : '&#10074;&#10074;';
@@ -527,6 +561,8 @@ addEventListener('keydown', e => {
   if (G.state === 'name') { if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); submitName(); } return; } // typing a name
   if (e.code === 'KeyH' && !e.repeat && (G.state === 'title' || G.state === 'scores')) { toggleScores(); return; }
   if (e.code === 'KeyM' && !e.repeat) { Music.toggle(); return; }
+  if (quitBox.classList.contains('open')) { if (e.code === 'Escape') closeQuit(false); if (e.code === 'Enter') closeQuit(true); e.preventDefault(); return; }
+  if (e.code === 'KeyQ' && !e.repeat) { askQuit(); return; }
   if (e.code === 'KeyN' && !e.repeat) { Tracks.toggleStyle(); return; }
   if (e.code === 'KeyF' && !e.repeat && G.state !== 'shop') { toggleFS(); return; }
   if (G.state === 'shop') {

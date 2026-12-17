@@ -32,6 +32,7 @@ CONTROLS
   N                      switch music: CC0 soundtrack / classic chiptune
                          (on touch screens: pause, then tap the screen)
   F                      fullscreen     H  high scores (title screen)
+  Q / door button        quit to the title (in the Android app, also exits the game)
 On touch screens, on-screen buttons appear.
 
 TIPS
