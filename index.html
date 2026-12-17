@@ -1605,6 +1605,7 @@ function drawHUD() {
   roundCoin(15, 27, 7, 7, '#ffcc33', '#e0a000', 1); text('× ' + h.coins, 26, 22, 11, '#ffcc33');
   const gear = [h.shield ? `SHIELD ${h.shieldHp}/${SHIELD_MAX} (↓)` : '', h.ring ? 'RING' : '', h.cloaks ? `CLOAK×${h.cloaks} (C)` : ''].filter(Boolean).join('  ');
   if (gear) text(gear, W - 8, 28, 7, '#c8b0ff', 'right');
+  if (WX.data && !WX.unreachable) { const [icon] = WX_LOOK(WX.data.code); text(`${icon} ${fmtT(WX.data.temp)}`, W - 8, gear ? 38 : 28, 7, '#dfe8ff', 'right'); } // small local temp while playing
   if (h.cloak > 0) { text('INVISIBLE', 8, 38, 7, '#c8b0ff'); R(8, 48, 50, 3, '#000'); R(8, 48, 50 * h.cloak / 6, 3, '#b08aff'); }
   text(`STAGE ${G.stage}`, W - 8, 7, 8, '#fff', 'right');
   text(`${SW(h).n.toUpperCase()} (${h.sword + 1})  ARM ${h.armor}  BTS ${h.boots}`, W - 8, 18, 7, SW(h).glow || '#e8e0ff', 'right');
