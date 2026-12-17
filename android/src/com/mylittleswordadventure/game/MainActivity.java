@@ -5,6 +5,15 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.Manifest;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.PowerManager;
+import android.webkit.JavascriptInterface;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
 import android.content.pm.PackageManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.ValueCallback;
@@ -31,6 +40,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false); // music
         s.setAllowFileAccess(true);
         s.setGeolocationEnabled(true);
+        web.addJavascriptInterface(new DeviceTemps(), "SwordAndroid");
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient() { // "use my location" for the weather chip
             @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
@@ -82,6 +92,49 @@ public class MainActivity extends Activity {
                 if (value == null || value.contains("exit")) finish();
             }
         });
+    }
+
+    /** Battery & CPU temperature for the title screen. */
+    class DeviceTemps {
+        @JavascriptInterface
+        public String deviceTemps() {
+            String battery = "null", cpu = "null";
+            int thermal = -1;
+            try {
+                Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                int t = b == null ? Integer.MIN_VALUE : b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+                if (t != Integer.MIN_VALUE) battery = String.valueOf(t / 10.0);
+            } catch (Exception e) { }
+            Double c = readCpuTemp();
+            if (c != null) cpu = String.format(java.util.Locale.US, "%.1f", c);
+            if (Build.VERSION.SDK_INT >= 29) {
+                try { thermal = ((PowerManager) getSystemService(POWER_SERVICE)).getCurrentThermalStatus(); } catch (Exception e) { }
+            }
+            return "{\"battery\":" + battery + ",\"cpu\":" + cpu + ",\"thermal\":" + thermal + "}";
+        }
+    }
+
+    /** Hottest CPU thermal zone, if this phone lets apps read them (many don't). */
+    private Double readCpuTemp() {
+        Double best = null;
+        File[] zones = new File("/sys/class/thermal").listFiles();
+        if (zones == null) return null;
+        for (File z : zones) {
+            if (!z.getName().startsWith("thermal_zone")) continue;
+            try {
+                String type = readLine(new File(z, "type")).toLowerCase(java.util.Locale.US);
+                if (!(type.contains("cpu") || type.contains("tsens") || type.contains("soc") || type.contains("apc") || type.contains("mtktscpu"))) continue;
+                double v = Double.parseDouble(readLine(new File(z, "temp")).trim());
+                if (v > 1000) v /= 1000.0;
+                if (v > 10 && v < 125 && (best == null || v > best)) best = v;
+            } catch (Exception e) { }
+        }
+        return best;
+    }
+
+    private static String readLine(File f) throws Exception {
+        BufferedReader r = new BufferedReader(new FileReader(f));
+        try { String s = r.readLine(); return s == null ? "" : s; } finally { r.close(); }
     }
 
     @Override

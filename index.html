@@ -52,6 +52,8 @@
   @media (pointer:coarse){#touch{display:flex}}
   #wrap{background:var(--bg)}
   #wx{position:absolute;top:10px;left:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:calc(50% - 90px)}
+  #wx #nyBtn,#wx #devChip{flex-basis:auto}
+  #wx #devChip{cursor:default;border-color:rgba(120,255,170,.5)}
   #wx button{height:34px;border-radius:17px;border:2px solid rgba(255,255,255,.45);background:rgba(20,12,40,.55);color:#fff;font:bold 14px "Courier New",monospace;padding:0 12px;cursor:pointer;white-space:nowrap}
   #wx #wxEdit{width:34px;padding:0}
   #wxForm{display:flex;gap:6px}#wxForm[hidden]{display:none}
@@ -66,6 +68,8 @@
   <div id="wx" hidden>
     <button id="wxBtn" title="Local weather (tap to switch °C/°F)">🌡 Tap for local temp</button>
     <button id="wxEdit" title="Change location" aria-label="Change location">✎</button>
+    <button id="nyBtn" hidden title="New York weather">🗽 NY …</button>
+    <button id="devChip" hidden title="Phone temperatures">🔋 …</button>
     <form id="wxForm" hidden><input id="wxCity" placeholder="Type your city" autocomplete="off" enterkeyhint="go"><button>OK</button></form>
   </div>
   <div id="tools">
@@ -396,22 +400,30 @@ function submitName() {
 }
 document.getElementById('nameOk').addEventListener('click', submitName);
 // ---------- local weather on the title screen (Open-Meteo, no key; data CC BY 4.0) ----------
-const wxEl = document.getElementById('wx'), wxBtn = document.getElementById('wxBtn'), wxForm = document.getElementById('wxForm'), wxCity = document.getElementById('wxCity');
-const WX = { src: store.get('coinblade.wxSrc', null), data: store.get('coinblade.wxData', null), unit: store.get('coinblade.wxUnit', /^en-US/.test(navigator.language) ? 'F' : 'C'), busy: false };
+const wxEl = document.getElementById('wx'), wxBtn = document.getElementById('wxBtn'), nyBtn = document.getElementById('nyBtn'), devChip = document.getElementById('devChip'), wxForm = document.getElementById('wxForm'), wxCity = document.getElementById('wxCity');
+const WX = { src: store.get('coinblade.wxSrc', null), data: store.get('coinblade.wxData', null), ny: store.get('coinblade.wxNY', null), unit: store.get('coinblade.wxUnit', /^en-US/.test(navigator.language) ? 'F' : 'C'), busy: false };
 const WX_LOOK = c => c === 0 ? ['☀️', 'Clear'] : c <= 2 ? ['🌤', 'Partly cloudy'] : c === 3 ? ['☁️', 'Cloudy'] : c <= 48 ? ['🌫', 'Fog'] : c <= 57 ? ['🌦', 'Drizzle'] : c <= 67 ? ['🌧', 'Rain'] : c <= 77 ? ['❄️', 'Snow'] : c <= 82 ? ['🌧', 'Showers'] : c <= 86 ? ['🌨', 'Snow showers'] : ['⛈', 'Thunderstorm'];
+const NYC = { lat: 40.713, lon: -74.006 };
+const fmtT = c => `${Math.round(WX.unit === 'F' ? c * 9 / 5 + 32 : c)}°${WX.unit}`;
 function wxShow(msg) {
+  const ny = WX.ny; nyBtn.hidden = !ny;
+  if (ny) { const [icon, label] = WX_LOOK(ny.code); nyBtn.textContent = `🗽 NY ${icon} ${fmtT(ny.temp)}`; nyBtn.title = `New York: ${label} — weather by Open-Meteo.com (tap to switch °C/°F)`; }
   if (msg) { wxBtn.textContent = msg; return; }
   const d = WX.data; if (!d) { wxBtn.textContent = '🌡 Tap for local temp'; return; }
-  const t = WX.unit === 'F' ? d.temp * 9 / 5 + 32 : d.temp, [icon, label] = WX_LOOK(d.code);
-  wxBtn.textContent = `${icon} ${Math.round(t)}°${WX.unit}${d.place ? ' · ' + d.place : ''}`; wxBtn.title = `${label} — weather by Open-Meteo.com (tap to switch °C/°F)`;
+  const [icon, label] = WX_LOOK(d.code);
+  wxBtn.textContent = `${icon} ${fmtT(d.temp)}${d.place ? ' · ' + d.place : ' · Here'}`; wxBtn.title = `${label} — weather by Open-Meteo.com (tap to switch °C/°F)`;
 }
-async function wxFetch() {
-  if (!WX.src || WX.busy) return; WX.busy = true; wxShow('🌡 …');
+async function wxFetch() { // one request for your place (if set) and New York
+  if (WX.busy) return; WX.busy = true; if (WX.src && !WX.data) wxShow('🌡 …');
+  const pts = WX.src ? [WX.src, NYC] : [NYC];
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${WX.src.lat.toFixed(3)}&longitude=${WX.src.lon.toFixed(3)}&current=temperature_2m,weather_code`);
-    const j = await r.json(); if (!j.current) throw 0;
-    WX.data = { temp: j.current.temperature_2m, code: j.current.weather_code, place: WX.src.name || '', at: Date.now() }; store.set('coinblade.wxData', WX.data); wxShow();
-  } catch (e) { wxShow(WX.data ? '' : '🌡 Weather offline'); if (WX.data) wxShow(); }
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pts.map(p => p.lat.toFixed(3)).join(',')}&longitude=${pts.map(p => p.lon.toFixed(3)).join(',')}&current=temperature_2m,weather_code`);
+    let j = await r.json(); j = Array.isArray(j) ? j : [j]; if (!j[0] || !j[0].current) throw 0;
+    const cur = k => ({ temp: j[k].current.temperature_2m, code: j[k].current.weather_code, at: Date.now() });
+    if (WX.src) { WX.data = { ...cur(0), place: WX.src.name || '' }; store.set('coinblade.wxData', WX.data); }
+    WX.ny = cur(pts.length - 1); store.set('coinblade.wxNY', WX.ny);
+    wxShow();
+  } catch (e) { WX.data ? wxShow() : wxShow(WX.src ? '🌡 Weather offline' : ''); }
   WX.busy = false;
 }
 function wxAskCity() { wxForm.hidden = false; wxCity.value = WX.src && WX.src.name || ''; setTimeout(() => wxCity.focus(), 30); }
@@ -421,7 +433,7 @@ function wxLocate() {
   navigator.geolocation.getCurrentPosition(p => { WX.src = { lat: p.coords.latitude, lon: p.coords.longitude, name: '' }; store.set('coinblade.wxSrc', WX.src); wxFetch(); },
     () => { wxShow(); wxAskCity(); }, { timeout: 9000, maximumAge: 3600000 });
 }
-wxBtn.addEventListener('click', e => { e.stopPropagation(); wxBtn.blur(); if (!WX.data) { WX.src ? wxFetch() : wxLocate(); return; } WX.unit = WX.unit === 'C' ? 'F' : 'C'; store.set('coinblade.wxUnit', WX.unit); wxShow(); });
+wxBtn.addEventListener('click', e => { e.stopPropagation(); wxBtn.blur(); if (!WX.data) { WX.src ? wxFetch() : wxLocate(); return; } WX.unit = WX.unit === 'C' ? 'F' : 'C'; store.set('coinblade.wxUnit', WX.unit); wxShow(); devShow(); });
 document.getElementById('wxEdit').addEventListener('click', e => { e.stopPropagation(); wxForm.hidden ? wxAskCity() : (wxForm.hidden = true); });
 wxForm.addEventListener('submit', async e => {
   e.preventDefault(); const q = wxCity.value.trim(); if (!q) return;
@@ -432,8 +444,21 @@ wxForm.addEventListener('submit', async e => {
     WX.src = { lat: g.latitude, lon: g.longitude, name: g.name }; store.set('coinblade.wxSrc', WX.src); wxForm.hidden = true; wxCity.blur(); WX.data = null; wxFetch();
   } catch (err) { wxShow('🌡 Weather offline'); }
 });
-wxShow(); if (WX.src && (!WX.data || Date.now() - WX.data.at > 30 * 60000)) wxFetch();
-setInterval(() => { if (G.state === 'title' && WX.src && WX.data && Date.now() - WX.data.at > 30 * 60000) wxFetch(); }, 60000);
+wxShow(); if (!WX.ny || Date.now() - WX.ny.at > 30 * 60000 || (WX.src && (!WX.data || Date.now() - WX.data.at > 30 * 60000))) wxFetch();
+setInterval(() => { if (G.state === 'title' && (!WX.ny || Date.now() - WX.ny.at > 30 * 60000)) wxFetch(); }, 60000);
+nyBtn.addEventListener('click', e => { e.stopPropagation(); nyBtn.blur(); WX.unit = WX.unit === 'C' ? 'F' : 'C'; store.set('coinblade.wxUnit', WX.unit); wxShow(); devShow(); });
+// phone battery & CPU temperature (Android app only: the app exposes them to the page)
+const THERMAL = ['Normal', 'Light', 'Moderate', 'Severe', 'Critical', 'Emergency', 'Shutdown'];
+function devShow() {
+  const A = window.SwordAndroid; if (!A || !A.deviceTemps) return;
+  let d; try { d = JSON.parse(A.deviceTemps()); } catch (e) { return; }
+  const parts = [];
+  if (d.battery != null) parts.push(`🔋 ${fmtT(d.battery)}`);
+  if (d.cpu != null) parts.push(`🧠 CPU ${fmtT(d.cpu)}`); else if (d.thermal != null && d.thermal >= 0) parts.push(`🧠 CPU ${THERMAL[d.thermal] || 'OK'}`);
+  devChip.hidden = !parts.length; devChip.textContent = parts.join(' · ');
+  devChip.title = d.cpu != null ? 'Battery and processor temperature' : 'Battery temperature; this phone does not let apps read the CPU sensor, so its thermal status is shown';
+}
+devShow(); setInterval(() => { if (G.state === 'title') devShow(); }, 4000);
 const titleWeather = () => { const c = WX.data && WX.data.code; return c == null ? null : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95 ? 'rain' : null; };
 function syncButtons() {
   scoresBtn.style.display = G.state === 'title' || G.state === 'scores' ? '' : 'none';
