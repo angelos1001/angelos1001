@@ -51,6 +51,11 @@
   #touch button:active{background:rgba(255,204,51,.45)}
   @media (pointer:coarse){#touch{display:flex}}
   #wrap{background:var(--bg)}
+  #wx{position:absolute;top:10px;left:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:calc(50% - 90px)}
+  #wx button{height:34px;border-radius:17px;border:2px solid rgba(255,255,255,.45);background:rgba(20,12,40,.55);color:#fff;font:bold 14px "Courier New",monospace;padding:0 12px;cursor:pointer;white-space:nowrap}
+  #wx #wxEdit{width:34px;padding:0}
+  #wxForm{display:flex;gap:6px}#wxForm[hidden]{display:none}
+  #wxCity{-webkit-user-select:text;user-select:text;height:34px;width:150px;border-radius:17px;border:2px solid var(--gold);background:#000;color:var(--gold);font:bold 16px "Courier New",monospace;padding:0 12px;outline:none}
   #tools{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
   #tools button{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:8px;border:2px solid rgba(255,255,255,.45);background:rgba(20,12,40,.5);color:#fff;font-size:18px;cursor:pointer;line-height:1}
 </style>
@@ -58,6 +63,11 @@
 <body>
 <div id="wrap">
   <canvas id="game" width="960" height="544"></canvas>
+  <div id="wx" hidden>
+    <button id="wxBtn" title="Local weather (tap to switch °C/°F)">🌡 Tap for local temp</button>
+    <button id="wxEdit" title="Change location" aria-label="Change location">✎</button>
+    <form id="wxForm" hidden><input id="wxCity" placeholder="Type your city" autocomplete="off" enterkeyhint="go"><button>OK</button></form>
+  </div>
   <div id="tools">
     <button id="mute" aria-label="Toggle music" title="Music (M)">&#128266;</button>
     <button id="fs" aria-label="Toggle fullscreen" title="Fullscreen (F)"></button>
@@ -385,9 +395,50 @@ function submitName() {
   nameInput.blur(); nameEl.classList.remove('open'); G.state = 'scores'; SFX.buy();
 }
 document.getElementById('nameOk').addEventListener('click', submitName);
+// ---------- local weather on the title screen (Open-Meteo, no key; data CC BY 4.0) ----------
+const wxEl = document.getElementById('wx'), wxBtn = document.getElementById('wxBtn'), wxForm = document.getElementById('wxForm'), wxCity = document.getElementById('wxCity');
+const WX = { src: store.get('coinblade.wxSrc', null), data: store.get('coinblade.wxData', null), unit: store.get('coinblade.wxUnit', /^en-US/.test(navigator.language) ? 'F' : 'C'), busy: false };
+const WX_LOOK = c => c === 0 ? ['☀️', 'Clear'] : c <= 2 ? ['🌤', 'Partly cloudy'] : c === 3 ? ['☁️', 'Cloudy'] : c <= 48 ? ['🌫', 'Fog'] : c <= 57 ? ['🌦', 'Drizzle'] : c <= 67 ? ['🌧', 'Rain'] : c <= 77 ? ['❄️', 'Snow'] : c <= 82 ? ['🌧', 'Showers'] : c <= 86 ? ['🌨', 'Snow showers'] : ['⛈', 'Thunderstorm'];
+function wxShow(msg) {
+  if (msg) { wxBtn.textContent = msg; return; }
+  const d = WX.data; if (!d) { wxBtn.textContent = '🌡 Tap for local temp'; return; }
+  const t = WX.unit === 'F' ? d.temp * 9 / 5 + 32 : d.temp, [icon, label] = WX_LOOK(d.code);
+  wxBtn.textContent = `${icon} ${Math.round(t)}°${WX.unit}${d.place ? ' · ' + d.place : ''}`; wxBtn.title = `${label} — weather by Open-Meteo.com (tap to switch °C/°F)`;
+}
+async function wxFetch() {
+  if (!WX.src || WX.busy) return; WX.busy = true; wxShow('🌡 …');
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${WX.src.lat.toFixed(3)}&longitude=${WX.src.lon.toFixed(3)}&current=temperature_2m,weather_code`);
+    const j = await r.json(); if (!j.current) throw 0;
+    WX.data = { temp: j.current.temperature_2m, code: j.current.weather_code, place: WX.src.name || '', at: Date.now() }; store.set('coinblade.wxData', WX.data); wxShow();
+  } catch (e) { wxShow(WX.data ? '' : '🌡 Weather offline'); if (WX.data) wxShow(); }
+  WX.busy = false;
+}
+function wxAskCity() { wxForm.hidden = false; wxCity.value = WX.src && WX.src.name || ''; setTimeout(() => wxCity.focus(), 30); }
+function wxLocate() {
+  if (!navigator.geolocation) return wxAskCity();
+  wxShow('📍 Finding you…');
+  navigator.geolocation.getCurrentPosition(p => { WX.src = { lat: p.coords.latitude, lon: p.coords.longitude, name: '' }; store.set('coinblade.wxSrc', WX.src); wxFetch(); },
+    () => { wxShow(); wxAskCity(); }, { timeout: 9000, maximumAge: 3600000 });
+}
+wxBtn.addEventListener('click', e => { e.stopPropagation(); wxBtn.blur(); if (!WX.data) { WX.src ? wxFetch() : wxLocate(); return; } WX.unit = WX.unit === 'C' ? 'F' : 'C'; store.set('coinblade.wxUnit', WX.unit); wxShow(); });
+document.getElementById('wxEdit').addEventListener('click', e => { e.stopPropagation(); wxForm.hidden ? wxAskCity() : (wxForm.hidden = true); });
+wxForm.addEventListener('submit', async e => {
+  e.preventDefault(); const q = wxCity.value.trim(); if (!q) return;
+  wxShow('🔎 …');
+  try {
+    const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encodeURIComponent(q)}`)).json();
+    const g = j.results && j.results[0]; if (!g) { wxShow('🌡 City not found'); return; }
+    WX.src = { lat: g.latitude, lon: g.longitude, name: g.name }; store.set('coinblade.wxSrc', WX.src); wxForm.hidden = true; wxCity.blur(); WX.data = null; wxFetch();
+  } catch (err) { wxShow('🌡 Weather offline'); }
+});
+wxShow(); if (WX.src && (!WX.data || Date.now() - WX.data.at > 30 * 60000)) wxFetch();
+setInterval(() => { if (G.state === 'title' && WX.src && WX.data && Date.now() - WX.data.at > 30 * 60000) wxFetch(); }, 60000);
+const titleWeather = () => { const c = WX.data && WX.data.code; return c == null ? null : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95 ? 'rain' : null; };
 function syncButtons() {
   scoresBtn.style.display = G.state === 'title' || G.state === 'scores' ? '' : 'none';
   pauseBtn.style.display = G.state === 'play' || G.state === 'pause' ? '' : 'none';
+  wxEl.hidden = G.state !== 'title';
   const ic = G.state === 'pause' ? '&#9654;' : '&#10074;&#10074;';
   if (pauseBtn.dataset.ic !== ic) { pauseBtn.innerHTML = ic; pauseBtn.dataset.ic = ic; }
 }
@@ -446,6 +497,7 @@ const down = {}, hit = {};
 const press = a => { if (!down[a]) hit[a] = true; down[a] = true; };
 const release = a => { down[a] = false; };
 addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT' && e.target.id !== 'nameInput') return; // typing a city
   audio();
   if (G.state === 'name') { if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); submitName(); } return; } // typing a name
   if (e.code === 'KeyH' && !e.repeat && (G.state === 'title' || G.state === 'scores')) { toggleScores(); return; }
@@ -1587,7 +1639,7 @@ const FOG = document.createElement('canvas'); FOG.width = W; FOG.height = 70;
 { const f = FOG.getContext('2d'); for (let i = 0; i < 26; i++) { const x = hash(i * 3) * W, y = 20 + hash(i * 5 + 1) * 30, r = 20 + hash(i * 7 + 2) * 40, g = f.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)'); f.fillStyle = g; for (const o of [-W, 0, W]) { f.save(); f.translate(o, 0); f.fillRect(x - r, y - r, r * 2, r * 2); f.restore(); } } }
 const AMBP = []; let AMB_FOR = null;
 function ambientParticles(th, dt, cam) { // depth-layered atmosphere: pollen, blowing sand, fireflies, ash & embers
-  const k = th.fx.amb;
+  const k = (G.state === 'title' && titleWeather()) || th.fx.amb;
   if (AMB_FOR !== k) { AMBP.length = 0; AMB_FOR = k; for (let i = 0; i < 46; i++) AMBP.push({ x: Math.random() * (W + 60), y: Math.random() * H, z: 0.4 + Math.random() * 1.2, ph: Math.random() * 7 }); }
   for (const p of AMBP) {
     p.ph += dt;
@@ -1595,6 +1647,7 @@ function ambientParticles(th, dt, cam) { // depth-layered atmosphere: pollen, bl
     if (k === 'sand') { p.x -= 160 * p.z * dt; p.y += Math.sin(p.ph * 3) * 10 * dt; }
     if (k === 'fireflies') { p.x += Math.sin(p.ph * 0.7) * 14 * dt; p.y += Math.cos(p.ph * 0.9) * 10 * dt; }
     if (k === 'ash') { p.y += (p.z > 1 ? -22 : 14) * p.z * dt; p.x += Math.sin(p.ph) * 8 * dt; }
+    if (k === 'rain') { p.y += 320 * p.z * dt; p.x -= 40 * p.z * dt; }
     if (k === 'snow') { p.y += 26 * p.z * dt; p.x += (Math.sin(p.ph * 0.9) * 14 - 10) * p.z * dt; }
     if (k === 'sparkles') { p.y -= 6 * p.z * dt; p.x += Math.sin(p.ph * 0.6) * 6 * dt; }
     if (k === 'wisps') { p.x -= 30 * p.z * dt; p.y += Math.sin(p.ph * 0.5) * 4 * dt; }
@@ -1603,6 +1656,7 @@ function ambientParticles(th, dt, cam) { // depth-layered atmosphere: pollen, bl
     if (k === 'pollen') { ctx.globalAlpha = 0.5 + 0.3 * Math.sin(p.ph * 2); R(sx, p.y, p.z > 1.2 ? 2 : 1, p.z > 1.2 ? 2 : 1, '#fff6c8'); }
     if (k === 'sand') { ctx.globalAlpha = 0.25 + p.z * 0.15; R(sx, p.y, 3 + p.z * 4, 1, '#ffe6b0'); }
     if (k === 'fireflies') { const a = Math.max(0, Math.sin(p.ph * 1.7)); ctx.globalAlpha = a; R(sx, p.y, 2, 2, '#d8ff7a'); if (a > 0.3) BG_LIGHTS.push({ x: sx + 1, y: p.y + 1, r: 16 * p.z, c: '200,255,120', a: a * 0.8 }); }
+    if (k === 'rain') { ctx.globalAlpha = 0.45; R(sx, p.y, 1, 6 + p.z * 5, '#cfe4ff'); }
     if (k === 'snow') { ctx.globalAlpha = 0.9; R(sx, p.y, p.z > 1.1 ? 3 : p.z > 0.7 ? 2 : 1, p.z > 1.1 ? 3 : p.z > 0.7 ? 2 : 1, '#ffffff'); }
     if (k === 'sparkles') { const a = Math.max(0, Math.sin(p.ph * 2.3)); ctx.globalAlpha = a; const c = p.z > 1 ? '#5affe8' : '#e8c8ff'; R(sx, p.y, 1, 1, c); if (a > 0.6) { R(sx - 1, p.y, 3, 1, c); R(sx, p.y - 1, 1, 3, c); BG_LIGHTS.push({ x: sx, y: p.y, r: 12 * p.z, c: hexRgb(c), a: a * 0.7 }); } }
     if (k === 'wisps') { ctx.globalAlpha = 0.35; R(sx, p.y, 10 + p.z * 14, 2, '#ffffff'); }

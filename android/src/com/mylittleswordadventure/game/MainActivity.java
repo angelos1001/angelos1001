@@ -4,7 +4,11 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.webkit.GeolocationPermissions;
 import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -12,6 +16,8 @@ import android.webkit.WebViewClient;
 /** Fullscreen wrapper that runs the game (bundled in assets/) offline in a WebView. */
 public class MainActivity extends Activity {
     private WebView web;
+    private String geoOrigin;
+    private GeolocationPermissions.Callback geoCallback;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -24,7 +30,15 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);                 // high scores & settings
         s.setMediaPlaybackRequiresUserGesture(false); // music
         s.setAllowFileAccess(true);
+        s.setGeolocationEnabled(true);
         web.setWebViewClient(new WebViewClient());
+        web.setWebChromeClient(new WebChromeClient() { // "use my location" for the weather chip
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) { cb.invoke(origin, true, false); return; }
+                geoOrigin = origin; geoCallback = cb;
+                requestPermissions(new String[] { Manifest.permission.ACCESS_COARSE_LOCATION }, 1);
+            }
+        });
         setContentView(web);
         hideSystemUi();
         if (state != null) web.restoreState(state);
@@ -68,6 +82,15 @@ public class MainActivity extends Activity {
                 if (value == null || value.contains("exit")) finish();
             }
         });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (geoCallback != null) {
+            geoCallback.invoke(geoOrigin, results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED, false);
+            geoCallback = null;
+        }
     }
 
     @Override

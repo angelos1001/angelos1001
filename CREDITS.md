@@ -21,5 +21,9 @@ They are stored as `music/<name>.js` (base64) so they also play when the game is
 | Shadow Citadel | JRPG - End Dungeon | HydroGene | https://opengameart.org/content/jrpg-end-dungeon | CC0 |
 | Princess ending | 8-Bit Victory Loop | Wolfgang_ | https://opengameart.org/content/8-bit-victory-loop | CC0 |
 
+## Weather
+The local temperature on the title screen comes from [Open-Meteo.com](https://open-meteo.com) (weather data CC BY 4.0).
+It is only requested after you tap the weather chip; your location or city is sent to Open-Meteo for that.
+
 The classic chiptune soundtrack (press **N** to switch to it) and all sound effects and ambience
 are generated in the browser by the game's own code.

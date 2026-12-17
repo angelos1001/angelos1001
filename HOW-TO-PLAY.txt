@@ -36,6 +36,8 @@ On touch screens, on-screen buttons appear.
 
 TIPS
 ----
+  - Tap the weather chip on the title screen to show your local temperature
+    (allow location, or type your city). Tap it again to switch °C/°F.
   - After reaching a land once, you can start there: use Left/Right on the
     title screen (you get gear and coins to match).
   - Coins are worth more the higher you are when you grab them (up to 65!).
