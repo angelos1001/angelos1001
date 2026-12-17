@@ -122,6 +122,17 @@
 (() => {
 'use strict';
 const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+// Render at the screen's real resolution: a whole-number multiple of the 480x272 game, so pixel art stays
+// perfectly even and text, coins, glow and lighting are crisp instead of being stretched from a small image.
+let SCALE = 2;
+function fitCanvas() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const k = Math.max(2, Math.min(G && G.lowRes ? 2 : 4, Math.floor((r.width || 960) * dpr / 480)));
+  if (k !== SCALE || cv.width !== 480 * k) { SCALE = k; cv.width = 480 * k; cv.height = 272 * k; }
+}
+addEventListener('resize', () => fitCanvas());
+addEventListener('orientationchange', () => setTimeout(fitCanvas, 200));
+document.addEventListener('fullscreenchange', () => setTimeout(fitCanvas, 100));
 const W = 480, H = 272, T = 16, ROWS = 17, GRAV = 850, HS = 2; // HS = hero/enemy sprite scale
 
 // ---------- utilities ----------
@@ -1633,7 +1644,7 @@ function overlay(title, lines, tc = '#ffcc33') {
   lines.forEach((l, i) => text(l[0], W / 2, 110 + i * 16, l[2] || 9, l[1] || '#fff', 'center'));
 }
 function draw() {
-  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   const th = G.lvl.theme;
   let cam = G.cam;
   if (G.shake > 0) cam += (Math.random() - 0.5) * 6;
@@ -1809,13 +1820,14 @@ function postFX(th) {
   ctx.drawImage(VC, 0, 0);
 }
 // ---------- loop ----------
-G.lvl = genLevel(1); G.hero = newHero();
+G.lvl = genLevel(1); G.hero = newHero(); fitCanvas();
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
   G.fxDt = dt; if (G.flash > 0) G.flash -= dt * 2.5; if (G.lightning > 0) G.lightning -= dt * 1.2;
   // drop the heaviest effect (colour grading) on slow devices
-  G.avgDt = (G.avgDt || 0.016) * 0.97 + dt * 0.03; if (G.avgDt > 0.026 && G.t > 3) G.lowFx = true;
+  G.avgDt = (G.avgDt || 0.016) * 0.97 + dt * 0.03;
+  if (G.avgDt > 0.026 && G.t > 3) { if (SCALE > 2 && !G.lowRes) { G.lowRes = true; fitCanvas(); G.avgDt = 0.016; } else G.lowFx = true; } // slow device: drop resolution first, then effects
   update(dt); draw(); syncButtons();
   { const song = wantedSong(); Music.play(Tracks.update(song) ? null : song); }
   if (G.state !== 'pause') Music.tick();
