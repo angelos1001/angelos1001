@@ -97,6 +97,21 @@ public class MainActivity extends Activity {
     /** Battery & CPU temperature for the title screen. */
     class DeviceTemps {
         @JavascriptInterface
+        public void shareImage(String b64, String text) { // the game's SHARE button: picture + message to any app
+            try {
+                byte[] data = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                java.io.FileOutputStream out = new java.io.FileOutputStream(new File(getCacheDir(), ShareProvider.NAME));
+                out.write(data); out.close();
+                final Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("image/png");
+                send.putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse("content://" + getPackageName() + ".share/" + ShareProvider.NAME));
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(new Runnable() { @Override public void run() { startActivity(Intent.createChooser(send, "Share your adventure")); } });
+            } catch (Exception e) { }
+        }
+
+        @JavascriptInterface
         public void exitApp() { // the game's Quit button
             runOnUiThread(new Runnable() { @Override public void run() { finishAndRemoveTask(); } });
         }

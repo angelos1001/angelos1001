@@ -46,6 +46,20 @@ TIPS
   - Shell Tortoises block your sword from the front: hit them from behind.
   - Watch for dust: a Sand Worm is about to burst out.
   - Your shield breaks after enough hits: buy a new one in the shop.
+  - Every land starts in a village: press Up next to a villager to talk.
+    Some of them have lost something; find it later in the land for a reward.
+  - Cracked grey rocks hide secret treasure rooms (two per land). Break them
+    with your sword, then press Up at the passage. Some hold pet eggs!
+  - Your pet follows you, picks up coins left on the ground and helps once in
+    every boss fight. Switch pets on the world map.
+  - Hit monsters in a row for a combo: bigger combos drop more coins (up to x2).
+    Combos fill the POWER bar; when it is full, hold Up and attack for a
+    spinning finisher that hits everything around you.
+  - After each land the world map shows your stars and the road ahead.
+  - Title screen: 1 = Daily challenge (a new land every day, with its own best
+    score), 2 = Badges (22 to earn, each pays coins), 3 = World map.
+  - Press S (or the SHARE button) on the map or a final screen to share a picture
+    of your adventure.
   - Clearing a land adds half an (empty) heart and heals one heart. Your
     health carries over to the next land, so watch it!
   - Each land's shop sells its own signature sword and armor, each with a
