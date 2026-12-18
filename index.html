@@ -230,6 +230,21 @@ const SFX = {
   big: () => { const b = 784 * comboPitch(); [1, 1.25, 1.5, 2].forEach((m, i) => voice({ f: b * m, dur: 0.12, vol: 0.04, duty: 0.25, delay: i * 0.045 })); voice({ f: b * 3, dur: 0.3, vol: 0.02, delay: 0.18, vib: 0.01 }); haptic(15); },
   jump: () => { const r = vary(); voice({ f: 300 * r, f2: 640 * r, dur: 0.13, vol: 0.035, duty: 0.25 }); hiss({ dur: 0.08, vol: 0.02, type: 'highpass', f: 2500 }); },
   land: () => { voice({ f: 120 * vary(), f2: 45, dur: 0.11, vol: 0.1 }); hiss({ dur: 0.07, vol: 0.05, type: 'lowpass', f: 500 }); haptic(10); },
+  slash: ab => { // the hero's sword: an airy swoosh, a steel "shing" and a flavour layer for magic blades
+    const r = vary(0.07);
+    hiss({ dur: 0.2, vol: 0.09, f: 600 * r, f2: 4200 * r, q: 0.9, a: 0.02 }); // swoosh through the air
+    hiss({ dur: 0.12, vol: 0.05, type: 'highpass', f: 5000 * r, f2: 2200, q: 0.7, delay: 0.03 }); // the edge cutting
+    [2640, 3960, 5280].forEach((f, i) => voice({ f: f * r, f2: f * r * 0.985, dur: 0.16 - i * 0.03, vol: 0.016 - i * 0.004, type: 'triangle', delay: 0.025 })); // shing
+    voice({ f: 180 * r, f2: 90, dur: 0.08, vol: 0.03, type: 'sine' }); // weight of the swing
+    if (ab === 'burn') { hiss({ dur: 0.32, vol: 0.06, type: 'lowpass', f: 900, f2: 300, q: 0.5, delay: 0.02 }); for (let i = 0; i < 4; i++) hiss({ dur: 0.02, vol: 0.04, type: 'highpass', f: 3000, delay: 0.05 + i * 0.05 * Math.random() }); }
+    else if (ab === 'freeze') [3520, 4699, 5920].forEach((f, i) => voice({ f, dur: 0.22, vol: 0.012, type: 'sine', delay: 0.04 + i * 0.04 }));
+    else if (ab === 'storm') { voice({ f: 1800, f2: 200, dur: 0.12, vol: 0.02, duty: 0.125, delay: 0.03 }); hiss({ dur: 0.15, vol: 0.05, f: 2500, f2: 800, q: 2, delay: 0.03 }); }
+    else if (ab === 'wave' || ab === 'dawn') voice({ f: ab === 'dawn' ? 1568 : 1175, f2: ab === 'dawn' ? 2093 : 1568, dur: 0.25, vol: 0.016, type: 'sine', delay: 0.04, vib: 0.01 });
+    else if (ab === 'shards') [2637, 3136, 3951].forEach((f, i) => voice({ f, dur: 0.09, vol: 0.012, type: 'triangle', delay: 0.04 + i * 0.03 }));
+    else if (ab === 'wide') hiss({ dur: 0.25, vol: 0.04, f: 1200, f2: 500, q: 0.6, delay: 0.03 });
+    else if (ab === 'luck') voice({ f: 1319, f2: 1760, dur: 0.1, vol: 0.012, type: 'sine', delay: 0.05 });
+    haptic(10);
+  },
   swing: () => { const r = vary(0.08); hiss({ dur: 0.13, vol: 0.075, f: 800 * r, f2: 3400 * r, q: 1.3 }); voice({ f: 230 * r, f2: 130, dur: 0.06, vol: 0.02, type: 'triangle' }); },
   hit: () => { const r = vary(0.06); hiss({ dur: 0.025, vol: 0.09, type: 'highpass', f: 4000 }); voice({ f: 210 * r, f2: 60, dur: 0.1, vol: 0.13 }); voice({ f: 140 * r, f2: 85, dur: 0.05, vol: 0.04, duty: 0.125 }); carveMusic(7); haptic(22); },
   kill: () => { const r = vary(0.05); voice({ f: 480 * r, f2: 1300 * r, dur: 0.09, vol: 0.06, duty: 0.5 }); hiss({ dur: 0.18, vol: 0.06, f: 1800, f2: 600, q: 0.7 }); [1319, 1568, 2093].forEach((f, i) => voice({ f: f * r, dur: 0.08, vol: 0.026, type: 'triangle', delay: 0.06 + i * 0.045 })); carveMusic(9); haptic(35); },
@@ -1048,7 +1063,7 @@ function updHero(dt) {
   if (h.slow > 0) h.slow -= dt;
   if (h.jbuf > 0 && h.coyote > 0 && h.vy >= -10) { h.vy = -(310 + h.boots * 24); h.jbuf = 0; h.coyote = 0; h.ground = false; SFX.jump(); h.sx = 0.75; h.sy = 1.28; puff(h.x + h.w / 2, h.y + h.h, 'rgba(230,220,200,.8)', 4, 40); }
   if (tap('atk') && h.atk <= 0 && !h.block) {
-    h.atk = 0.26; h.swing++; SFX.swing();
+    h.atk = 0.26; h.swing++; SFX.slash(SW(h).ab);
     if (SW(h).ab === 'wave') G.waves.push({ x: h.face > 0 ? h.x + h.w : h.x - 20, y: h.y, w: 20, h: 26, vx: h.face * 290, life: 0.5, hits: [], col: SW(h).glow, face: h.face });
   }
   if (SW(h).glow && Math.random() < dt * 5) G.parts.push({ x: h.x + h.w / 2 + h.face * 10, y: h.y + Math.random() * 14, vx: 0, vy: -20, life: 0.4, c: SW(h).glow, sz: 1 });
