@@ -21,14 +21,14 @@
   button{touch-action:manipulation}
   #wrap{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center}
   canvas{width:100vw;height:56.25vw;image-rendering:pixelated;background:#000;display:block} /* exact size set by fitCanvas() */
-  .modal{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
+  .modal{position:absolute;top:0;right:0;bottom:0;left:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
   .modal.open{display:flex}
   .namebox{width:min(440px,100%);text-align:center}
   .qbtns{display:flex;gap:10px;margin-top:8px}.qbtns button{flex:1;padding:12px;border:2px solid #000;font:inherit;font-weight:bold;cursor:pointer}
   #quitNo{background:var(--ok);color:#000}#quitYes{background:var(--accent);color:#fff}
   #nameInput{-webkit-user-select:text;user-select:text;width:100%;box-sizing:border-box;font:bold 24px 'Courier New',monospace;letter-spacing:3px;text-transform:uppercase;text-align:center;padding:10px;margin:6px 0 12px;background:#000;color:var(--gold);border:3px solid var(--gold);outline:none}
   #nameOk{width:100%;padding:10px;background:var(--ok);color:#000;border:2px solid #000;font:inherit;font-weight:bold;cursor:pointer}
-  #shop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
+  #shop{position:absolute;top:0;right:0;bottom:0;left:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
   #shop.open{display:flex}
   .shopbox{background:var(--panel);border:4px solid var(--gold);box-shadow:0 0 0 4px #000,0 12px 40px rgba(0,0,0,.6);padding:16px 18px;width:min(880px,100%);max-height:100%;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:column}
   .shopbox h2{margin:0 0 2px;color:var(--gold);letter-spacing:2px;font-size:20px}
@@ -121,6 +121,11 @@
     </div>
   </div>
 </div>
+<script>
+// if something breaks on a device, show why instead of a black screen
+window.addEventListener('error', e => { try { let b = document.getElementById('errBox'); if (!b) { b = document.createElement('div'); b.id = 'errBox'; b.style.cssText = 'position:fixed;left:8px;right:8px;top:70px;z-index:99;background:#300;color:#fff;font:13px monospace;padding:8px;border:2px solid #f66;white-space:pre-wrap'; document.body.appendChild(b); }
+  b.textContent = 'Sorry, the game hit a problem on this device. Please send a photo of this:\n' + e.message + ' (line ' + e.lineno + ')\n' + navigator.userAgent; } catch (x) {} });
+</script>
 <script>
 (() => {
 'use strict';
@@ -585,7 +590,7 @@ function devShow() {
   const A = window.SwordAndroid; if (!A || !A.deviceTemps) return;
   let d; try { d = JSON.parse(A.deviceTemps()); } catch (e) { return; }
   devChip.hidden = d.battery == null; if (d.battery != null) devChip.textContent = `🔋 ${fmtT(d.battery)}`;
-  if (d.battery >= 40 && !G.eco && !G.ecoAuto) { G.ecoAuto = true; setEco(true, 'PHONE IS WARM - BATTERY SAVER'); }
+  if (d.battery >= 40) setTimeout(() => { if (!G.eco && !G.ecoAuto) { G.ecoAuto = true; setEco(true, 'PHONE IS WARM - BATTERY SAVER'); } }, 0); // later: the game is not set up yet at startup
   devChip.title = 'Phone battery temperature';
 }
 devShow(); setInterval(() => { if (G.state === 'title' || G.state === 'play') devShow(); }, 4000);
@@ -1733,7 +1738,7 @@ function updShots(dt) {
     if (s.wob !== undefined) s.vy = -16 + Math.cos(G.t * 5 + s.wob) * 35; // bubbles drift and wobble
     if (s.boom) s.vx -= s.boom * dt; // boomerang scythe swings back
     if (s.home > 0) { s.home -= dt; const tx = h.x + h.w / 2 - (s.x + s.w / 2), ty = h.y + h.h / 2 - (s.y + s.h / 2), d = Math.hypot(tx, ty) || 1, sp = Math.hypot(s.vx, s.vy); s.vx += (tx / d * sp - s.vx) * Math.min(1, dt * 2); s.vy += (ty / d * sp - s.vy) * Math.min(1, dt * 2); }
-    s.vy += (s.g ?? 600) * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+    s.vy += (s.g != null ? s.g : 600) * dt; s.x += s.vx * dt; s.y += s.vy * dt;
     let dead = (!s.noSolid && solid(Math.floor((s.x + s.w / 2) / T), Math.floor((s.y + s.h / 2) / T))) || s.y > ROWS * T || (s.life !== undefined && (s.life -= dt) <= 0);
     const big = s.kind === 'bolt' || s.kind === 'beam' || s.kind === 'gust' || s.kind === 'darkwave' || s.kind === 'tentacle' || s.kind === 'shock' || s.kind === 'poison' || s.kind === 'hole';
     if (!dead && s.kind === 'hole') { const ddx = s.x + s.w / 2 - (h.x + h.w / 2); if (Math.abs(ddx) < 260 && Math.abs(ddx) > 4) h.x += Math.sign(ddx) * 62 * dt; } // the black hole pulls you in
