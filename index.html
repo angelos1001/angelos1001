@@ -383,13 +383,15 @@ const Music = {
   },
 };
 // ---------- ambient soundscapes (per land) ----------
+// levels sit well under the music: AMB_VOL for everything, AMB_BED extra for the steady wind/air beds
+const AMB_VOL = 0.4, AMB_BED = 0.6;
 const Amb = {
   kind: null, beds: [], next: 0,
   noiseBuf() { if (!this.nb) { const n = AC.sampleRate * 3, b = AC.createBuffer(1, n, AC.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < n; i++) { last = last * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = last * 2; } this.nb = b; } return this.nb; },
   bed(type, freq, q, vol, lfoRate, lfoDepth) { // looping filtered noise with a slow "breathing" sweep (wind, rumble)
     const src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain();
     src.buffer = this.noiseBuf(); src.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q;
-    g.gain.value = 0; g.gain.setTargetAtTime(vol, AC.currentTime, 1.5);
+    g.gain.value = 0; g.gain.setTargetAtTime(vol * AMB_BED, AC.currentTime, 1.5);
     lfo.frequency.value = lfoRate; lg.gain.value = lfoDepth; lfo.connect(lg); lg.connect(f.frequency);
     src.connect(f); f.connect(g); g.connect(AX.amb); src.start(); lfo.start();
     this.beds.push({ src, lfo, g });
@@ -452,7 +454,7 @@ function audioScene() {
   ramp(AX.musicSend.gain, space[0], 0.5); ramp(AX.sfxSend.gain, space[1], 0.5);
   ramp(AX.muffle.frequency, st === 'shop' || st === 'pause' || st === 'name' || st === 'dead' ? 650 : 18000, 0.15);
   Amb.set(st === 'title' || st === 'scores' ? 'meadow' : th.ambSnd);
-  ramp(AX.amb.gain, Music.muted ? 0 : st === 'shop' ? 0.25 : playing || st === 'title' ? 1 : 0.5, 0.6);
+  ramp(AX.amb.gain, Music.muted ? 0 : AMB_VOL * (st === 'shop' ? 0.25 : playing || st === 'title' ? 1 : 0.5), 0.6);
   let near = 0; if (st === 'play') for (const e of G.enemies) if (!e.hidden && Math.abs(e.x - G.hero.x) < 260) near++;
   ramp(Music.intens.gain, G.boss ? 1.1 : near ? Math.min(1.1, 0.55 + near * 0.18) : 0.3, 0.8);
   Amb.tick();
