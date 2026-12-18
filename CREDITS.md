@@ -21,9 +21,27 @@ They are stored as `music/<name>.js` (base64) so they also play when the game is
 | Shadow Citadel | JRPG - End Dungeon | HydroGene | https://opengameart.org/content/jrpg-end-dungeon | CC0 |
 | Princess ending | 8-Bit Victory Loop | Wolfgang_ | https://opengameart.org/content/8-bit-victory-loop | CC0 |
 
+## Mythic orchestral soundtrack (default)
+Also CC0, from OpenGameArt.org (downloaded 2026-12-18). Long pieces were trimmed to 2.5 minutes with a fade so they loop.
+
+| In game | Track | Composer | Source | License |
+|---|---|---|---|---|
+| Title screen | The Ancient Legend | vitalezzz | https://opengameart.org/content/the-ancient-legend | CC0 |
+| Greenwood Meadow | Shades of a Forest (loop) | Tsorthan Grove | https://opengameart.org/content/shades-of-a-forest | CC0 |
+| Sunscorch Dunes | Mystical Enigmatic Background Music | CleytonKauffman | https://opengameart.org/content/mystical-enigmatic-background-music | CC0 |
+| Moonshade Keep | Castle In The Darkness | Pro Sensory | https://opengameart.org/content/castle-in-the-darkness | CC0 |
+| Emberpeak Caldera | The Fire Dragon (loop) | Umplix | https://opengameart.org/content/the-fire-dragon | CC0 |
+| Frostfang Peaks | Fantasy: Rising Moon | RandomMind | https://opengameart.org/content/fantasy-rising-moon | CC0 |
+| Crystal Caverns | Crystal Cave (song18) | cynicmusic (pixelsphere.org / The Cynic Project) | https://opengameart.org/content/crystal-cave-song18 | CC0 |
+| Skyward Isles | Isle of Avalon | The Oracle | https://opengameart.org/content/isle-of-avalon | CC0 |
+| Shadow Citadel | Dark Castle - Part I | Umplix | https://opengameart.org/content/dark-castle-part-i | CC0 |
+| Mid-boss fights | Swordfight | Kistol | https://opengameart.org/content/swordfight | CC0 |
+| End-boss fights | Epic Trial | Eldritch Grim | https://opengameart.org/content/epic-trial | CC0 |
+| Princess ending | Medieval: Rejoicing (loop) | RandomMind | https://opengameart.org/content/medieval-rejoicing | CC0 |
+
 ## Weather
 The local temperature on the title screen comes from [Open-Meteo.com](https://open-meteo.com) (weather data CC BY 4.0).
 It is only requested after you tap the weather chip; your location or city is sent to Open-Meteo for that.
 
-The classic chiptune soundtrack (press **N** to switch to it) and all sound effects and ambience
+Press **N** to cycle the music: Mythic orchestral, Retro chiptune (the tracks above), Classic chip. The classic chip soundtrack and all sound effects and ambience
 are generated in the browser by the game's own code.

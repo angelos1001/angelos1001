@@ -246,6 +246,10 @@ const SFX = {
   clear: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { voice({ f, dur: 0.16, vol: 0.05, duty: 0.25, delay: i * 0.12 }); voice({ f: f * 0.75, dur: 0.14, vol: 0.025, duty: 0.5, delay: i * 0.12 }); }),
   over: () => [392, 330, 262, 196].forEach((f, i) => voice({ f, f2: f * 0.97, dur: 0.34, vol: 0.07, type: 'triangle', delay: i * 0.25, vib: 0.01 })),
   heart: () => { voice({ f: 72, dur: 0.11, vol: 0.13 }); voice({ f: 62, dur: 0.12, vol: 0.1, delay: 0.17 }); },
+  thunder: () => { hiss({ dur: 0.08, vol: 0.12, type: 'highpass', f: 3000 }); hiss({ dur: 1.4, vol: 0.14, type: 'lowpass', f: 400, f2: 90, a: 0.02, delay: 0.03 }); voice({ f: 60, f2: 35, dur: 0.6, vol: 0.12 }); duckMusic(0.35, 0.4); haptic(60); },
+  howl: () => { const r = vary(0.05); voice({ f: 420 * r, f2: 640 * r, dur: 0.22, vol: 0.03, type: 'triangle', vib: 0.03 }); voice({ f: 640 * r, f2: 380 * r, dur: 0.3, vol: 0.03, type: 'triangle', delay: 0.2, vib: 0.03 }); },
+  screech: () => { const r = vary(0.08); voice({ f: 1400 * r, f2: 900 * r, dur: 0.25, vol: 0.025, type: 'sawtooth', vib: 0.06 }); hiss({ dur: 0.2, vol: 0.04, f: 2600, q: 2 }); },
+  orb: () => { voice({ f: 300, f2: 900, dur: 0.3, vol: 0.04, type: 'sine', vib: 0.04 }); voice({ f: 450, f2: 1350, dur: 0.3, vol: 0.02, type: 'triangle', delay: 0.02 }); },
 };
 
 // ---------- background music (original chiptune loops) ----------
@@ -555,9 +559,11 @@ function syncButtons() {
 }
 // ---------- CC0 soundtrack (see CREDITS.md); the chip music above is the fallback & the 'classic' style ----------
 const TRACK_FOR = { title: 'title', meadow: 'meadow', dunes: 'dunes', keep: 'keep', ember: 'volcano', frost: 'frost', caverns: 'caverns', sky: 'sky', citadel: 'citadel', miniboss: 'wyvern', boss: 'golem', ending: 'ending' };
+const MYTHIC_FOR = { title: 'm_title', meadow: 'm_meadow', dunes: 'm_dunes', keep: 'm_keep', ember: 'm_volcano', frost: 'm_frost', caverns: 'm_caverns', sky: 'm_sky', citadel: 'm_citadel', miniboss: 'm_miniboss', boss: 'm_boss', ending: 'm_ending' };
+const STYLE_NAMES = { mythic: 'Mythic orchestral', tracks: 'Retro chiptune', chip: 'Classic chip' };
 const TRACK_GAIN = 0.55;
 const Tracks = {
-  style: store.get('coinblade.musicStyle', 'tracks'), raw: {}, buf: {}, failed: {}, requested: {}, decoding: {}, cur: null, src: null, g: null, waitSince: 0,
+  style: store.get('coinblade.musicStyle2', 'mythic'), raw: {}, buf: {}, failed: {}, requested: {}, decoding: {}, cur: null, src: null, g: null, waitSince: 0,
   request(n) { // each track is a small script (base64 MP3) so it also loads from file:// and inside the Android app
     if (this.requested[n]) return; this.requested[n] = true;
     const sc = document.createElement('script'); sc.src = `music/${n}.js`; sc.async = true;
@@ -575,9 +581,10 @@ const Tracks = {
   fadeOut() { if (this.src) { const s = this.src, g = this.g; g.gain.setTargetAtTime(0, AC.currentTime, 0.25); s.stop(AC.currentTime + 1.5); } this.src = this.g = this.cur = null; },
   // returns true when the soundtrack handles this song (or is about to), false to use the chip music
   update(song) {
-    if (this.style !== 'tracks' || !song || !TRACK_FOR[song]) { if (AC && this.cur) this.fadeOut(); return false; }
-    const n = TRACK_FOR[song];
-    this.request(n); if (song === 'title') this.request('meadow');
+    const map = this.style === 'mythic' ? MYTHIC_FOR : this.style === 'tracks' ? TRACK_FOR : null;
+    if (!map || !song || !map[song]) { if (AC && this.cur) this.fadeOut(); return false; }
+    const n = map[song];
+    this.request(n); if (song === 'title') this.request(map.meadow);
     if (this.failed[n] || !AC || !Music.init()) return false;
     this.decode(n);
     if (!this.buf[n]) { if (this.cur && this.cur !== n) this.fadeOut(); if (!this.waitSince) this.waitSince = performance.now(); return performance.now() - this.waitSince < 4000; }
@@ -590,7 +597,7 @@ const Tracks = {
     src.connect(g); g.connect(Music.out); src.start(AC.currentTime + 0.02, ls);
     this.src = src; this.g = g; this.cur = n; return true;
   },
-  toggleStyle() { this.style = this.style === 'tracks' ? 'chip' : 'tracks'; store.set('coinblade.musicStyle', this.style); banner(this.style === 'tracks' ? 'MUSIC: SOUNDTRACK' : 'MUSIC: CLASSIC CHIP', 1.5); },
+  toggleStyle() { this.style = { mythic: 'tracks', tracks: 'chip', chip: 'mythic' }[this.style] || 'mythic'; store.set('coinblade.musicStyle2', this.style); banner('MUSIC: ' + STYLE_NAMES[this.style].toUpperCase(), 1.5); },
 };
 window.MLSA_TRACK = (n, b64) => { Tracks.raw[n] = b64; };
 function wantedSong() {
@@ -646,36 +653,36 @@ const tap = a => !!hit[a];
 // Each land: look (colours, light, sky), atmosphere, monsters, bosses, music and ambience.
 // boss.kind / wyv.kind pick the fighting style (1 stone/rocks, 2 sand/dash, 3 frost/icicles, 4 magma/fire); pal recolours them.
 const THEMES = [
-  { name: 'GREENWOOD MEADOW', orb: 'sun', song: 'meadow', ambSnd: 'meadow', space: [0.1, 0.12], decor: 'flower', gaps: 0.2,
+  { mid: { type: 'slimeking', name: 'KING SLIME' }, end: { type: 'boss' }, name: 'GREENWOOD MEADOW', orb: 'sun', song: 'meadow', ambSnd: 'meadow', space: [0.1, 0.12], decor: 'flower', gaps: 0.2,
     mix: { slime: 4, bat: 2, beetle: 2, frog: 3, knight: 1 },
     boss: { kind: 1, name: 'STONE GOLEM', pal: ['#8d8577', '#6b6458', '#a9a291', '#4bd1c8', '#ff6a1a'] }, wyv: { kind: 1, name: 'MOSS WYVERN', pal: ['#4a9a4a', '#2f6a32', '#a8e070', '#ffe27a'] },
     fx: { dark: 0, tint: 'rgba(255,214,150,0.16)', glow: 0.16, rays: '255,240,190', amb: 'pollen', fg: '#1d4a22', mid: 'trees' }, sky: ['#5ec4ff', '#c9f1ff'], far: '#7fa8d9', hill: '#4aa35a', grass: '#5fd14c', grass2: '#3e9e33', dirt: '#8a5a32', dirt2: '#6e4526', brick: '#c9743a', cloud: '#ffffff' },
-  { name: 'SUNSCORCH DUNES', orb: 'bigsun', song: 'dunes', ambSnd: 'dunes', space: [0.14, 0.18], decor: 'desert', gaps: 0.2,
+  { mid: { type: 'wyvern' }, end: { type: 'boss' }, name: 'SUNSCORCH DUNES', orb: 'bigsun', song: 'dunes', ambSnd: 'dunes', space: [0.14, 0.18], decor: 'desert', gaps: 0.2,
     mix: { slime: 2, bat: 2, beetle: 2, spitter: 2, knight: 2, worm: 3, frog: 1 },
     boss: { kind: 2, name: 'SAND GOLEM', pal: ['#d9b26a', '#a8813f', '#f2d89a', '#3aa0ff', '#ff3a3a'] }, wyv: { kind: 2, name: 'DUNE WYVERN', pal: ['#c8a060', '#8a6a3a', '#f0d8a0', '#ff3a3a'] },
     fx: { dark: 0.06, darkCol: '60,20,10', tint: 'rgba(255,160,80,0.18)', glow: 0.2, rays: '255,220,160', amb: 'sand', fg: '#5a2e18', mid: 'ruins' }, sky: ['#ff8c5a', '#ffd89a'], far: '#c77a5b', hill: '#d9a05b', grass: '#f1cf72', grass2: '#c9a44c', dirt: '#b77a45', dirt2: '#94603a', brick: '#a6563a', cloud: '#ffe8d0' },
-  { name: 'MOONSHADE KEEP', orb: 'moon', song: 'keep', ambSnd: 'keep', space: [0.32, 0.42], decor: 'torch', gaps: 0.2,
+  { mid: { type: 'darkknight', name: 'BLACK KNIGHT', pal: ['#3a3a4a', '#22222e', '#9aa3b5', '#ff3a3a'] }, end: { type: 'lich', name: 'THE LICH', pal: ['#4a3a6a', '#2a1a40', '#b8a8ff', '#5affb0'] }, name: 'MOONSHADE KEEP', orb: 'moon', song: 'keep', ambSnd: 'keep', space: [0.32, 0.42], decor: 'torch', gaps: 0.2,
     mix: { slime: 1, bat: 2, ghost: 2, spitter: 2, knight: 2, archer: 3, tortoise: 2 },
     boss: { kind: 3, name: 'FROST GOLEM', pal: ['#8fd0f0', '#4a8ab8', '#e8f8ff', '#ffffff', '#2a5aff'] }, wyv: { kind: 3, name: 'SHADOW WYVERN', pal: ['#8a7ad0', '#5a4aa0', '#d8ccff', '#ff4aff'] },
     fx: { dark: 0.6, darkCol: '6,4,26', tint: 'rgba(110,120,255,0.18)', glow: 0.38, amb: 'fireflies', fog: '190,200,255', fg: '#0c0820', mid: 'castle' }, sky: ['#1c1440', '#4b3a7a'], far: '#2e2559', hill: '#3a2f63', grass: '#6c7bd9', grass2: '#4a56a8', dirt: '#5a5470', dirt2: '#433e57', brick: '#7a6f99', cloud: '#8f86c0' },
-  { name: 'EMBERPEAK CALDERA', orb: 'lava', song: 'ember', ambSnd: 'volcano', space: [0.2, 0.28], decor: 'vent', gaps: 0.22, lava: true,
+  { mid: { type: 'wyvern' }, end: { type: 'boss' }, name: 'EMBERPEAK CALDERA', orb: 'lava', song: 'ember', ambSnd: 'volcano', space: [0.2, 0.28], decor: 'vent', gaps: 0.22, lava: true,
     mix: { bat: 1, beetle: 2, ghost: 2, spitter: 2, knight: 2, imp: 3, tortoise: 2, archer: 1, worm: 1 },
     boss: { kind: 4, name: 'MAGMA GOLEM', pal: ['#5a2a20', '#3a1a14', '#ff7a2a', '#ffcc33', '#ff6a1a'] }, wyv: { kind: 4, name: 'EMBER WYVERN', pal: ['#c8401a', '#6a1a0a', '#ffb04a', '#ffe27a'] },
     fx: { dark: 0.36, darkCol: '28,4,2', tint: 'rgba(255,90,40,0.2)', glow: 0.34, amb: 'ash', fog: '120,60,50', fg: '#140504', mid: 'volcano' }, sky: ['#2a0808', '#b8401c'], far: '#4a1612', hill: '#6a2216', grass: '#ff8a2a', grass2: '#c8461a', dirt: '#3e2a28', dirt2: '#2a1a1a', brick: '#8a3a26', cloud: '#7a3a34' },
-  { name: 'FROSTFANG PEAKS', orb: 'palesun', song: 'frost', ambSnd: 'frost', space: [0.22, 0.3], decor: 'ice', gaps: 0.22,
-    mix: { bat: 2, ghost: 1, knight: 3, archer: 2, tortoise: 2, beetle: 2, frog: 1 },
+  { mid: { type: 'wyvern' }, end: { type: 'yeti', name: 'FROST YETI' }, name: 'FROSTFANG PEAKS', orb: 'palesun', song: 'frost', ambSnd: 'frost', space: [0.22, 0.3], decor: 'ice', gaps: 0.22,
+    mix: { bat: 1, knight: 2, archer: 1, tortoise: 1, wolf: 4, sprite: 3, beetle: 1 },
     boss: { kind: 3, name: 'GLACIER GOLEM', pal: ['#dff4ff', '#9cc8e8', '#ffffff', '#5ad8ff', '#1a6aff'] }, wyv: { kind: 3, name: 'BLIZZARD WYVERN', pal: ['#e8f4ff', '#8ab8e0', '#ffffff', '#1a8aff'] },
     fx: { dark: 0.12, darkCol: '20,40,80', tint: 'rgba(150,200,255,0.2)', glow: 0.22, rays: '230,245,255', amb: 'snow', fg: '#1a2a44', mid: 'pines' }, sky: ['#6a9ccc', '#e6f4ff'], far: '#a8c4e0', hill: '#d8e8f5', grass: '#ffffff', grass2: '#c8dcf0', dirt: '#6a7a94', dirt2: '#55637a', brick: '#8aa0c0', cloud: '#ffffff' },
-  { name: 'CRYSTAL CAVERNS', orb: 'none', song: 'caverns', ambSnd: 'cave', space: [0.38, 0.5], decor: 'crystal', gaps: 0.2,
-    mix: { bat: 3, ghost: 2, spitter: 2, worm: 2, tortoise: 2, knight: 2, beetle: 1 },
+  { mid: { type: 'spiderqueen', name: 'SPIDER QUEEN' }, end: { type: 'boss' }, name: 'CRYSTAL CAVERNS', orb: 'none', song: 'caverns', ambSnd: 'cave', space: [0.38, 0.5], decor: 'crystal', gaps: 0.2,
+    mix: { bat: 2, ghost: 1, spitter: 1, worm: 1, tortoise: 1, spider: 4, sprite: 1, gargoyle: 1 },
     boss: { kind: 1, name: 'CRYSTAL GOLEM', pal: ['#6a5aa8', '#4a3a80', '#c8b8ff', '#5affe8', '#ff5ad8'] }, wyv: { kind: 3, name: 'AMETHYST WYVERN', pal: ['#a86ad8', '#6a3a9a', '#e8c8ff', '#5affe8'] },
     fx: { dark: 0.58, darkCol: '4,6,20', tint: 'rgba(90,255,220,0.14)', glow: 0.42, amb: 'sparkles', fog: '120,255,230', fg: '#06040e', mid: 'crystals' }, sky: ['#07071a', '#1a1840'], far: '#1c1a3c', hill: '#2a2650', grass: '#5ae8d8', grass2: '#3ab0a8', dirt: '#3a3450', dirt2: '#2a2440', brick: '#5a4a7a', cloud: '#2a2a4a' },
-  { name: 'SKYWARD ISLES', orb: 'sun', song: 'sky', ambSnd: 'sky', space: [0.08, 0.1], decor: 'flower', gaps: 0.34,
-    mix: { bat: 3, imp: 1, archer: 2, frog: 2, beetle: 2, knight: 2, ghost: 1, slime: 1 },
+  { mid: { type: 'wyvern' }, end: { type: 'roc', name: 'STORM ROC' }, name: 'SKYWARD ISLES', orb: 'sun', song: 'sky', ambSnd: 'sky', space: [0.08, 0.1], decor: 'flower', gaps: 0.34,
+    mix: { bat: 1, archer: 2, frog: 1, beetle: 1, knight: 1, harpy: 4, cloud: 3 },
     boss: { kind: 2, name: 'THUNDER GOLEM', pal: ['#7a8ab8', '#4a5a88', '#e8eeff', '#ffe23a', '#ffe23a'] }, wyv: { kind: 1, name: 'SKY WYVERN', pal: ['#5ab8ff', '#2a78c8', '#e8f8ff', '#ffe27a'] },
     fx: { dark: 0, tint: 'rgba(200,230,255,0.14)', glow: 0.16, rays: '255,255,230', amb: 'wisps', fg: '#ffffff', mid: 'clouds' }, sky: ['#2a8cff', '#cfeeff'], far: '#ffffff', hill: '#eef8ff', grass: '#7ae05a', grass2: '#4ab83a', dirt: '#a07a50', dirt2: '#7a5a38', brick: '#d8c8a8', cloud: '#ffffff' },
-  { name: 'SHADOW CITADEL', orb: 'bloodmoon', song: 'citadel', ambSnd: 'citadel', space: [0.36, 0.46], decor: 'torch', gaps: 0.24,
-    mix: { ghost: 3, knight: 3, archer: 2, imp: 2, tortoise: 2, spitter: 1, worm: 1, bat: 1 },
+  { mid: { type: 'darkknight', name: 'SHADOW KNIGHT', pal: ['#2a1a3a', '#160a22', '#c84aff', '#ff2a5a'] }, end: { type: 'lich', name: 'LICH KING', pal: ['#2a0a2a', '#14000e', '#ff4a8a', '#ff2a5a'] }, name: 'SHADOW CITADEL', orb: 'bloodmoon', song: 'citadel', ambSnd: 'citadel', space: [0.36, 0.46], decor: 'torch', gaps: 0.24,
+    mix: { ghost: 2, knight: 2, archer: 1, imp: 1, tortoise: 1, gargoyle: 4, cloud: 2, wolf: 1 },
     boss: { kind: 4, name: 'SHADOW GOLEM', pal: ['#2a1a3a', '#1a0a2a', '#ff3a8a', '#ff3a8a', '#ff2a5a'] }, wyv: { kind: 4, name: 'NIGHTMARE WYVERN', pal: ['#3a1a4a', '#1a0a2a', '#c84aff', '#ff2a5a'] },
     fx: { dark: 0.55, darkCol: '16,2,14', tint: 'rgba(255,60,140,0.16)', glow: 0.38, amb: 'ash', fog: '200,80,160', fg: '#0a0208', mid: 'castle' }, sky: ['#0e000e', '#4a0a32'], far: '#2a0a24', hill: '#3a1032', grass: '#ff4a8a', grass2: '#a01a4a', dirt: '#2a1a2a', dirt2: '#1a0a1a', brick: '#4a2a4a', cloud: '#4a1a3a' },
 ];
@@ -753,13 +760,26 @@ const solid = (tx, ty) => { if (tx < 0 || tx >= G.lvl.L) return true; const t = 
 
 function newHero() { return { x: 3 * T, y: 13 * T - 14 * HS, w: 10 * HS, h: 14 * HS, groundY: 13 * T, vx: 0, vy: 0, face: 1, ground: false, atk: 0, swing: 0, inv: 0, kb: 0, hp: 6, maxHp: 6, coins: 0, sword: 0, armor: 0, boots: 0, hearts: 0, shield: 0, shieldHp: 0, block: false, blockCd: 0, ring: 0, cloaks: 0, cloak: 0, safeX: 3 * T, safeY: 13 * T - 14 * HS, walk: 0 }; }
 
+const BIG_BOSSES = ['boss', 'wyvern', 'slimeking', 'darkknight', 'lich', 'yeti', 'spiderqueen', 'roc'];
 function mkEnemy(type, tx, gy) {
   const s = G.stage;
   const e = { type, vx: 0, vy: 0, dir: -1, hurt: 0, kb: 0, lastSwing: -1, t: Math.random() * 6, ground: false };
-  e.S = type === 'boss' || type === 'wyvern' ? 1.6 : HS;
+  e.S = BIG_BOSSES.includes(type) ? 1.6 : HS;
   if (type === 'slime') Object.assign(e, { w: 12, h: 9, hp: s > 1 ? 2 : 1, dmg: 2, coins: 2 + s, speed: 26 + s * 5 });
   if (type === 'bat') Object.assign(e, { w: 12, h: 8, hp: 1 + (s > 2 ? 1 : 0), dmg: 2, coins: 3 + s, speed: 50 + s * 6, fly: true });
   if (type === 'knight') Object.assign(e, { w: 11, h: 16, hp: 2 + s * 2, dmg: 3, coins: 7 + s * 2, speed: 32 + s * 4, jcd: 1 });
+  if (type === 'wolf') Object.assign(e, { w: 14, h: 9, hp: 2 + s, dmg: 3, coins: 6 + s, speed: 60, jcd: 0.5 });
+  if (type === 'sprite') Object.assign(e, { w: 9, h: 9, hp: 1 + Math.floor(s / 3), dmg: 2, coins: 5 + s, speed: 70, fly: true, cd: 1.5 });
+  if (type === 'spider') Object.assign(e, { w: 12, h: 8, hp: 2 + s, dmg: 2, coins: 6 + s, speed: 65, mode: 'hang' });
+  if (type === 'harpy') Object.assign(e, { w: 14, h: 12, hp: 2 + s, dmg: 3, coins: 7 + s, speed: 80, fly: true, mode: 'hover', cd: 1.2 });
+  if (type === 'cloud') Object.assign(e, { w: 22, h: 10, hp: 3 + s, dmg: 3, coins: 7 + s, speed: 40, fly: true, cd: 1.5, spit: 0 });
+  if (type === 'gargoyle') Object.assign(e, { w: 13, h: 14, hp: 3 + s, dmg: 3, coins: 9 + s, speed: 85, stone: true });
+  if (type === 'slimeking') Object.assign(e, { w: 26, h: 20, hp: 16 + s * 6, dmg: 3, coins: 40 + s * 12, boss: true, jcd: 1, splits: 0 });
+  if (type === 'darkknight') Object.assign(e, { w: 13, h: 20, hp: 20 + s * 6, dmg: 4, coins: 45 + s * 12, speed: 50, boss: true, mode: 'walk', cd: 1.5, guard: true });
+  if (type === 'lich') Object.assign(e, { w: 14, h: 22, hp: 18 + s * 6, dmg: 4, coins: 50 + s * 15, boss: true, fly: true, mode: 'float', tp: 2.5, cd: 1.5, spit: 0 });
+  if (type === 'yeti') Object.assign(e, { w: 24, h: 26, hp: 24 + s * 6, dmg: 4, coins: 50 + s * 15, speed: 45, boss: true, cd: 1.2, jcd: 2.5, spit: 0 });
+  if (type === 'spiderqueen') Object.assign(e, { w: 26, h: 16, hp: 22 + s * 6, dmg: 4, coins: 45 + s * 12, boss: true, fly: true, mode: 'walk', cd: 1.5, spit: 0 });
+  if (type === 'roc') Object.assign(e, { w: 30, h: 18, hp: 22 + s * 6, dmg: 4, coins: 50 + s * 15, boss: true, fly: true, mode: 'hover', cd: 1.5, spit: 0 });
   if (type === 'frog') Object.assign(e, { w: 12, h: 9, hp: 1 + Math.floor(s / 2), dmg: 2, coins: 3 + s, speed: 0, jcd: 1 });
   if (type === 'worm') Object.assign(e, { w: 12, h: 22, hp: 2 + s, dmg: 3, coins: 6 + s, speed: 0, fly: true, mode: 'under', rise: 0, mt: 1 });
   if (type === 'archer') Object.assign(e, { w: 10, h: 16, hp: 2 + s, dmg: 2, coins: 7 + s, speed: 45, cd: 1.5, aim: 0 });
@@ -771,7 +791,10 @@ function mkEnemy(type, tx, gy) {
   if (type === 'wyvern') Object.assign(e, { w: 26, h: 18, hp: 10 + s * 6, dmg: 3, coins: 30 + s * 12, speed: 0, boss: true, mini: true, fly: true, cd: 2, mode: 'hover', windT: 0, spit: 0 });
   if (type === 'boss') Object.assign(e, { w: 30, h: 32, hp: 14 + s * 10, dmg: 4, coins: 40 + s * 20, speed: 36 + s * 6, boss: true, cd: 2, jcd: 2.5 });
   e.w = Math.round(e.w * e.S); e.h = Math.round(e.h * e.S);
-  e.maxHp = e.hp; e.x = tx * T; e.y = (type === 'bat' || type === 'ghost' ? gy - 4 : type === 'imp' ? gy - 5 : gy) * T - e.h; e.baseY = e.y;
+  e.maxHp = e.hp; e.x = tx * T; e.gyT = gy * T;
+  const up = { bat: 4, ghost: 4, imp: 5, sprite: 4, spider: 6, harpy: 6, cloud: 8 }[type] || 0;
+  e.y = (gy - up) * T - e.h; e.baseY = e.y;
+  if (e.boss && type !== 'boss' && type !== 'wyvern') { const th = G.lvl.theme, cfg = [th.mid, th.end].find(c => c && c.type === type) || {}; e.name = cfg.name || type.toUpperCase(); e.pal = cfg.pal; }
   if (type === 'worm') { e.gyT = gy * T; e.hidden = true; }
   if (type === 'wyvern') { const w = G.lvl.theme.wyv; e.kind = w.kind; e.name = w.name; e.pal = w.pal; e.y = -40; }
   if (type === 'boss') { const b = G.lvl.theme.boss; e.kind = b.kind; e.name = b.name; e.pal = b.pal; e.windT = 0; e.dashT = 0; }
@@ -787,6 +810,7 @@ function startStage(n, fresh) {
   G.hero.hp = G.hero.maxHp;
   G.enemies = G.lvl.ents.map(d => mkEnemy(d.type, d.tx, d.gy));
   G.coins = G.lvl.fixedCoins.map(c => ({ x: c.x, y: c.y, w: 15, h: 15, v: 1, fixed: true, vx: 0, vy: 0 }));
+  if (G.hero) G.hero.revived = false;
   G.parts = []; G.shots = []; G.waves = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0; G.midDone = false; G.arenaX = 0;
   G.princess = n >= THEMES.length ? { x: (G.lvl.L - 4) * T, y: 13 * T - 16 * HS, w: 10 * HS, h: 16 * HS, free: false, lift: 0 } : null;
   banner(`STAGE ${n}: ${G.lvl.theme.name}`, 3);
@@ -796,7 +820,7 @@ function newGame(start = 1) {
   G.total = 0; G.hero = null; startStage(start, true);
   if (start > 1) { // starter kit so a later land is fair: gear and coins to match
     const h = G.hero, k = start - 1;
-    h.sword = Math.min(SWORDS.length - 1, k * 2 - 1); h.armor = Math.min(3, k); h.boots = Math.min(2, Math.floor(k / 2));
+    h.sword = Math.min(SWORDS.length - 1, k); h.armor = Math.min(ARMORS.length - 1, k); h.boots = Math.min(2, Math.floor(k / 2));
     h.hearts = Math.min(3, Math.floor(k / 2)); h.maxHp = 6 + h.hearts * 2; h.hp = h.maxHp; h.coins = 80 * k;
   }
 }
@@ -844,25 +868,46 @@ function floatText(x, y, s, c = '#ffcc33', size = 8) { G.parts.push({ x, y, vx: 
 
 // ---------- hero ----------
 // Swords: each land's shops sell new blades (stage = first land where it is sold). Higher blades gain special powers.
+// Each land's shop sells its own signature sword and armor, each with a special ability.
 const SWORDS = [
-  { n: 'Short Sword', cost: 0, stage: 1, blade: '#d8dde8', reach: 15, len: 9, fx: '' },
-  { n: 'Broad Sword', cost: 30, stage: 1, blade: '#e8f0ff', reach: 17, len: 11, fx: 'longer reach' },
-  { n: 'Knight Blade', cost: 80, stage: 1, blade: '#bfe6ff', reach: 19, len: 13, fx: 'sharp and sturdy' },
-  { n: 'Gilded Edge', cost: 160, stage: 2, blade: '#ffe27a', reach: 21, len: 15, fx: 'shines like gold' },
-  { n: 'Desert Scimitar', cost: 240, stage: 2, blade: '#f4d6a0', reach: 22, len: 15, fx: 'wide sweeping arc' },
-  { n: 'Frost Brand', cost: 340, stage: 3, blade: '#9ae8ff', reach: 23, len: 16, fx: 'freezes enemies solid', glow: '#9ae8ff' },
-  { n: 'Moonlight Saber', cost: 460, stage: 3, blade: '#ece6ff', reach: 24, len: 16, fx: 'fires crescent waves + freezes', glow: '#c8b8ff' },
-  { n: 'Flame Tongue', cost: 600, stage: 4, blade: '#ff8a3a', reach: 25, len: 17, fx: 'sets foes ablaze + waves', glow: '#ff6a1a' },
-  { n: 'Dragon Slayer', cost: 800, stage: 4, blade: '#ff4a6a', reach: 27, len: 18, fx: 'crushes bosses, fire + waves', glow: '#ff3a5a' },
+  { n: 'Short Sword', cost: 0, stage: 0, blade: '#d8dde8', reach: 15, len: 9, ab: '', fx: '' },
+  { n: 'Oak Blade', cost: 30, stage: 1, blade: '#c8e8a0', reach: 17, len: 11, ab: 'luck', fx: 'foes drop 50% more coins', glow: '#9cff6a' },
+  { n: 'Desert Scimitar', cost: 90, stage: 2, blade: '#f4d6a0', reach: 19, len: 13, ab: 'wide', fx: 'wide arc hits above and below' },
+  { n: 'Moonlight Saber', cost: 170, stage: 3, blade: '#ece6ff', reach: 20, len: 14, ab: 'wave', fx: 'every swing fires a crescent wave', glow: '#c8b8ff' },
+  { n: 'Flame Tongue', cost: 260, stage: 4, blade: '#ff8a3a', reach: 21, len: 15, ab: 'burn', fx: 'sets foes ablaze, bosses too', glow: '#ff6a1a' },
+  { n: 'Frost Brand', cost: 360, stage: 5, blade: '#9ae8ff', reach: 22, len: 15, ab: 'freeze', fx: 'freezes foes solid', glow: '#9ae8ff' },
+  { n: 'Crystal Edge', cost: 480, stage: 6, blade: '#e8b8ff', reach: 23, len: 16, ab: 'shards', fx: 'hits burst into shards that strike 2 nearby foes', glow: '#e08aff' },
+  { n: 'Storm Caller', cost: 620, stage: 7, blade: '#fff6a0', reach: 24, len: 17, ab: 'storm', fx: 'every 3rd hit calls down lightning', glow: '#fff27a' },
+  { n: 'Dawnbringer', cost: 800, stage: 8, blade: '#ffe9a0', reach: 26, len: 18, ab: 'dawn', fx: 'smites bosses, kills heal you', glow: '#ffd84a' },
 ];
+const ARMORS = [
+  { n: 'Cloth Tunic', cost: 0, def: 0, ab: '', fx: '', col: '#3a7bd5', helm: '#c8463a' },
+  { n: 'Leaf Mail', cost: 25, def: 1, ab: 'regen', fx: 'slowly regrows your hearts', col: '#6ab04a', helm: '#3e8a3a' },
+  { n: 'Sandstone Plate', cost: 80, def: 1, ab: 'thorns', fx: 'monsters that touch you get hurt', col: '#d8b070', helm: '#a8803a' },
+  { n: 'Moonsilk Robe', cost: 150, def: 1, ab: 'phase', fx: 'much longer safety after a hit', col: '#c8c0ff', helm: '#8a7ad0' },
+  { n: 'Magma Plate', cost: 230, def: 2, ab: 'fireproof', fx: 'fire and flames cannot hurt you', col: '#c8402a', helm: '#ff8a2a' },
+  { n: 'Frost Mail', cost: 320, def: 2, ab: 'chill', fx: 'freezes monsters that touch you; webs can\'t slow you', col: '#bfe8ff', helm: '#7ac8f0' },
+  { n: 'Crystal Armor', cost: 420, def: 2, ab: 'reflect', fx: 'shatters 1 in 3 shots before they hit', col: '#c08aff', helm: '#e0b0ff' },
+  { n: 'Wind Mail', cost: 540, def: 2, ab: 'airjump', fx: 'double jump in mid-air', col: '#8ae0ff', helm: '#e8f8ff' },
+  { n: 'Dawn Plate', cost: 700, def: 3, ab: 'revive', fx: 'survive one deadly blow per land', col: '#ffe9a0', helm: '#ffcc33' },
+];
+const AR = h => ARMORS[h.armor] || ARMORS[0];
 const SW = h => SWORDS[h.sword];
-function swordBox(h) { const reach = SW(h).reach * HS, wide = h.sword >= 4 ? 8 : 0; return { x: h.face > 0 ? h.x + h.w - 4 : h.x - reach + 4, y: h.y - 2 - wide / 2, w: reach, h: 13 * HS + wide }; }
-const swordDmg = (h, e) => 1 + h.sword + (e.boss && h.sword >= 8 ? 3 : 0);
+function swordBox(h) { const reach = SW(h).reach * HS, wide = SW(h).ab === 'wide' ? 12 : 0; return { x: h.face > 0 ? h.x + h.w - 4 : h.x - reach + 4, y: h.y - 2 - wide / 2, w: reach, h: 13 * HS + wide }; }
+const swordDmg = (h, e) => 1 + h.sword + (e.boss && SW(h).ab === 'dawn' ? 4 : 0);
 function swordFx(h, e) { // special powers of the magic blades
-  if (h.sword >= 7) { e.burn = 1.9; e.burnT = 0.5; }
-  else if (h.sword >= 5 && !e.boss) { e.frozen = 1.4; puff(e.x + e.w / 2, e.y + e.h / 2, '#bff4ff', 6, 50); }
+  const ab = SW(h).ab, cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+  if (ab === 'burn') { e.burn = 1.9; e.burnT = 0.5; }
+  if (ab === 'freeze' && !e.boss) { e.frozen = 1.4; puff(cx, cy, '#bff4ff', 6, 50); }
+  if (ab === 'shards') { // crystal shards leap to the 2 nearest other foes
+    G.enemies.filter(o => o !== e && !o.hidden && Math.hypot(o.x - e.x, o.y - e.y) < 130).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y)).slice(0, 2)
+      .forEach(o => { G.parts.push({ zap: true, x: cx, y: cy, x2: o.x + o.w / 2, y2: o.y + o.h / 2, life: 0.25, c: '#e08aff' }); puff(o.x + o.w / 2, o.y + o.h / 2, '#e8b8ff', 6, 60); damageEnemy(o, Math.ceil(swordDmg(h, o) / 2)); });
+  }
+  if (ab === 'storm' && (h.stormN = (h.stormN || 0) + 1) % 3 === 0) { // lightning from the sky
+    G.parts.push({ bolt: true, x: cx, y: cy, life: 0.3 }); G.flash = Math.max(G.flash || 0, 0.25); SFX.thunder(); setTimeout(() => { if (G.enemies.includes(e)) damageEnemy(e, 4); }, 0);
+  }
 }
-const shellBlocks = (e, srcX) => e.type === 'tortoise' && Math.sign(srcX - (e.x + e.w / 2)) === e.dir; // armored front
+const shellBlocks = (e, srcX) => e.stone || ((e.type === 'tortoise' || (e.type === 'darkknight' && e.guard)) && Math.sign(srcX - (e.x + e.w / 2)) === e.dir); // armored front / stone skin
 function damageEnemy(e, dmg) { e.hp -= dmg; e.hurt = 0.15; if (e.hp <= 0) { killEnemy(e); G.enemies.splice(G.enemies.indexOf(e), 1); return true; } return false; }
 const SHIELD_MAX = 8;
 function shieldFacing(h, srcX) { return h.shield && h.block && Math.sign(srcX - (h.x + h.w / 2)) === h.face; }
@@ -874,16 +919,21 @@ function shieldHit(n, x, y) {
     SFX.shatter(); puff(x, y, '#3a6ad8', 16, 120); puff(x, y, '#ffcc33', 8, 100); banner('YOUR SHIELD BROKE! BUY A NEW ONE', 2.5);
   }
 }
-function hurtHero(d, srcX, force) {
+function hurtHero(d, srcX, force, kind, src) {
   const h = G.hero; if (h.inv > 0 || G.state !== 'play') return;
   if (h.cloak > 0 && !force) return;
-  let dmg = Math.max(1, d - h.armor);
+  const ab = AR(h).ab;
+  if (ab === 'fireproof' && (kind === 'fire' || kind === 'flame' || kind === 'burn')) { puff(h.x + h.w / 2, h.y + h.h / 2, '#ffb04a', 4, 40); return; }
+  if (src && !src.boss && ab === 'chill') { src.frozen = 1.6; puff(src.x + src.w / 2, src.y + src.h / 2, '#bff4ff', 8, 60); }
+  if (src && ab === 'thorns') { damageEnemy(src, 2); puff(src.x + src.w / 2, src.y + src.h / 2, '#e8c070', 6, 70); }
+  let dmg = Math.max(1, d - AR(h).def);
   if (!force && shieldFacing(h, srcX)) { // blocked with the shield: no damage, shield takes a dent
     if (h.blockCd <= 0) { shieldHit(Math.max(1, d - 2), h.x + (h.face > 0 ? h.w : 0), h.y + h.h / 2); h.blockCd = 0.5; h.vx = -h.face * 120; h.kb = 0.12; }
     return;
   }
-  h.hp -= dmg; h.inv = 1.3; h.kb = 0.25; h.vx = (h.x + h.w / 2 < srcX ? -1 : 1) * 140; h.vy = -180;
+  h.hp -= dmg; h.inv = ab === 'phase' ? 2.4 : 1.3; h.kb = 0.25; h.vx = (h.x + h.w / 2 < srcX ? -1 : 1) * 140; h.vy = -180;
   SFX.hurt(); G.shake = 0.25; puff(h.x + h.w / 2, h.y + h.h / 2, '#ff5a5a', 8);
+  if (h.hp <= 0 && ab === 'revive' && !h.revived) { h.revived = true; h.hp = 2; h.inv = 2.5; banner('DAWN PLATE SAVES YOU!', 2); G.flash = 0.8; SFX.cloak(); }
   if (h.hp <= 0) { h.hp = 0; G.state = 'dead'; G.deadT = 0; SFX.over(); saveBest(); }
 }
 function saveBest() { if (G.total > G.best) { G.best = G.total; store.set('coinblade.best', G.best); } }
@@ -891,7 +941,7 @@ function saveBest() { if (G.total > G.best) { G.best = G.total; store.set('coinb
 function updHero(dt) {
   const h = G.hero;
   h.block = !!h.shield && key('down') && h.atk <= 0; if (h.blockCd > 0) h.blockCd -= dt;
-  const sp = (110 + h.boots * 18) * (h.block ? 0.35 : 1);
+  const sp = (110 + h.boots * 18) * (h.block ? 0.35 : 1) * (h.slow > 0 ? 0.5 : 1);
   const dir = (key('right') ? 1 : 0) - (key('left') ? 1 : 0);
   if (h.kb > 0) h.kb -= dt;
   else { // momentum: accelerate, brake and skid instead of snapping to full speed
@@ -906,10 +956,17 @@ function updHero(dt) {
   // forgiving jumps: coyote time after leaving a ledge, and a short buffer before landing
   h.coyote = h.ground ? 0.1 : Math.max(0, (h.coyote || 0) - dt);
   h.jbuf = tap('jump') ? 0.13 : Math.max(0, (h.jbuf || 0) - dt);
+  if (h.ground) h.usedAir = false;
+  if (h.jbuf > 0 && h.coyote <= 0 && !h.ground && AR(h).ab === 'airjump' && !h.usedAir) { // Wind Mail: double jump
+    h.usedAir = true; h.jbuf = 0; h.vy = -(245 + h.boots * 16); SFX.jump(); h.sx = 0.8; h.sy = 1.2;
+    for (let i = 0; i < 8; i++) G.parts.push({ x: h.x + h.w / 2 + (i - 4) * 3, y: h.y + h.h, vx: (i - 4) * 12, vy: 30, life: 0.35, c: 'rgba(200,240,255,.9)', sz: 2 });
+  }
+  if (AR(h).ab === 'regen' && h.hp < h.maxHp && (h.regenT = (h.regenT || 0) + dt) > 18) { h.regenT = 0; h.hp++; floatText(h.x + 10, h.y - 6, '+♥', '#7cff6b', 9); }
+  if (h.slow > 0) h.slow -= dt;
   if (h.jbuf > 0 && h.coyote > 0 && h.vy >= -10) { h.vy = -(310 + h.boots * 24); h.jbuf = 0; h.coyote = 0; h.ground = false; SFX.jump(); h.sx = 0.75; h.sy = 1.28; puff(h.x + h.w / 2, h.y + h.h, 'rgba(230,220,200,.8)', 4, 40); }
   if (tap('atk') && h.atk <= 0 && !h.block) {
     h.atk = 0.26; h.swing++; SFX.swing();
-    if (h.sword >= 6) G.waves.push({ x: h.face > 0 ? h.x + h.w : h.x - 20, y: h.y, w: 20, h: 26, vx: h.face * 290, life: 0.5, hits: [], col: SW(h).glow, face: h.face });
+    if (SW(h).ab === 'wave') G.waves.push({ x: h.face > 0 ? h.x + h.w : h.x - 20, y: h.y, w: 20, h: 26, vx: h.face * 290, life: 0.5, hits: [], col: SW(h).glow, face: h.face });
   }
   if (SW(h).glow && Math.random() < dt * 5) G.parts.push({ x: h.x + h.w / 2 + h.face * 10, y: h.y + Math.random() * 14, vx: 0, vy: -20, life: 0.4, c: SW(h).glow, sz: 1 });
   if (h.atk > 0) h.atk -= dt;
@@ -950,13 +1007,13 @@ function updHero(dt) {
   if (!G.bossOn && !G.midDone && mx && h.x > (mx + 5) * T && h.x < (mx + 25) * T) {
     G.bossOn = true; G.arenaX = mx;
     for (let y = 0; y < 13; y++) { G.lvl.tiles[y * G.lvl.L + mx] = 6; G.lvl.tiles[y * G.lvl.L + mx + 29] = 6; }
-    G.boss = mkEnemy('wyvern', mx + 20, 13); G.enemies.push(G.boss);
-    banner(`A ${G.boss.name} SWOOPS IN!`, 2.5); SFX.boss(); G.shake = 0.4;
+    G.boss = mkEnemy(G.lvl.theme.mid.type, mx + 20, 13); G.boss.mini = true; G.enemies.push(G.boss);
+    banner(`${G.boss.name} APPEARS!`, 2.5); SFX.boss(); G.shake = 0.4;
   }
   if (!G.bossOn && h.x > (G.lvl.arenaX + 5) * T) {
     G.bossOn = true; G.arenaX = G.lvl.arenaX;
     for (let y = 0; y < 13; y++) G.lvl.tiles[y * G.lvl.L + G.lvl.arenaX] = 6;
-    G.boss = mkEnemy('boss', G.lvl.L - (G.princess ? 11 : 6), 13); G.enemies.push(G.boss);
+    G.boss = mkEnemy(G.lvl.theme.end.type, G.lvl.L - (G.princess ? 11 : 6), 13); G.enemies.push(G.boss);
     banner(`A ${G.boss.name} AWAKENS!`, 2.5); SFX.boss(); G.shake = 0.5;
   }
 }
@@ -965,7 +1022,7 @@ function updHero(dt) {
 function updEnemies(dt) {
   const h = G.hero, sb = h.atk > 0.03 && h.atk < 0.22 ? swordBox(h) : null;
   for (let i = G.enemies.length - 1; i >= 0; i--) {
-    const e = G.enemies[i];
+    const e = G.enemies[i]; if (!e) continue;
     if (!e.boss && Math.abs(e.x - h.x) > W) continue;
     e.t += dt; if (e.hurt > 0) e.hurt -= dt; if (e.sq > 0) e.sq -= dt * 6;
     if (e.burn > 0) {
@@ -981,6 +1038,107 @@ function updEnemies(dt) {
         else e.vx *= 0.95;
       }
       e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 4) * 10;
+    } else if (e.type === 'wolf') { // pack hunter: trots, then sprints and pounces
+      if (e.kb <= 0 && e.ground) {
+        const near = seen && Math.abs(dx) < 220 && Math.abs(dy) < 70; if (near) e.dir = Math.sign(dx) || e.dir;
+        let v = near ? e.speed * 1.7 : e.speed * 0.5; const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
+        if (!solid(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) { if (near) v = 0; else e.dir *= -1; }
+        e.vx = e.dir * v;
+        if (near && Math.abs(dx) < 85 && (e.jcd -= dt) < 0) { e.vy = -250; e.vx = e.dir * 190; e.jcd = 1.4; at(e.x, SFX.howl); }
+      }
+      e.vy = Math.min(e.vy + GRAV * dt, 480); move(e, dt); if (e.hitWall && e.kb <= 0) e.dir *= -1;
+    } else if (e.type === 'sprite') { // frost wisp: keeps its distance and shoots ice
+      if (e.kb <= 0) { const tx = seen && Math.abs(dx) < 240 ? h.x + h.w / 2 - e.w / 2 - Math.sign(dx || 1) * 70 : e.x; e.vx += ((tx - e.x) * 1.5 - e.vx) * Math.min(1, dt * 2); e.vx = clamp(e.vx, -e.speed, e.speed); }
+      e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 2.4) * 12; e.dir = Math.sign(dx) || e.dir;
+      if ((e.cd -= dt) < 0 && seen && Math.abs(dx) < 200) { e.cd = 2.4 + Math.random(); const d = Math.hypot(dx, dy) || 1; G.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + e.h / 2 - 4, w: 8, h: 8, vx: dx / d * 120, vy: dy / d * 120, g: 0, life: 2.5, dmg: 2, kind: 'shard' }); }
+    } else if (e.type === 'spider') { // hangs on a thread, drops on you, then crawls
+      if (e.mode === 'hang') { e.y = e.baseY + Math.sin(e.t * 2) * 4; if (seen && Math.abs(dx) < 28 && dy > 0) { e.mode = 'drop'; e.vy = 60; } }
+      else {
+        if (e.mode === 'drop' && e.ground) e.mode = 'crawl';
+        if (e.mode === 'crawl' && e.kb <= 0 && e.ground) { e.dir = seen ? (Math.sign(dx) || e.dir) : e.dir; e.vx = e.dir * e.speed; const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1; if (!solid(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) e.vx = 0; }
+        e.vy = Math.min(e.vy + GRAV * dt, 480); move(e, dt);
+      }
+    } else if (e.type === 'harpy') { // circles high, then swoops at you
+      if (e.mode === 'dive') { e.mt -= dt; e.x += e.vx * dt; e.y = Math.min(e.y + e.vy * dt, e.gyT - e.h); e.vy -= 260 * dt; if (e.mt <= 0 || e.y >= e.gyT - e.h) e.mode = 'rise'; }
+      else if (e.mode === 'rise') { e.y -= 100 * dt; e.x += e.vx * 0.4 * dt; if (e.y <= e.baseY) { e.mode = 'hover'; e.cd = 1.4 + Math.random(); } }
+      else {
+        const tx = h.x + h.w / 2 - e.w / 2 - Math.sign(dx || 1) * 90; if (seen && Math.abs(dx) < 260) e.x += clamp(tx - e.x, -e.speed * dt, e.speed * dt);
+        e.y = e.baseY + Math.sin(e.t * 3) * 5; e.dir = Math.sign(dx) || e.dir;
+        if ((e.cd -= dt) < 0 && seen && Math.abs(dx) < 170) { e.mode = 'dive'; e.mt = 0.9; const d = Math.hypot(dx, dy) || 1; e.vx = dx / d * 230; e.vy = dy / d * 230 + 60; at(e.x, SFX.screech); }
+      }
+    } else if (e.type === 'cloud') { // storm cloud: drifts over you and calls lightning
+      if (seen && Math.abs(dx) < 300 && e.kb <= 0) e.x += clamp(dx, -e.speed * dt, e.speed * dt);
+      e.y = e.baseY + Math.sin(e.t * 1.2) * 3; e.spit -= dt;
+      if ((e.cd -= dt) < 0 && seen && Math.abs(dx) < 26) { e.cd = 2.6 + Math.random(); e.spit = 0.8; G.shots.push({ kind: 'bolt', x: e.x + e.w / 2 - 5, y: e.y + e.h, w: 10, h: Math.max(20, e.gyT - (e.y + e.h)), vx: 0, vy: 0, g: 0, wait: 0.75, life: 0.25, dmg: 3, noSolid: true }); }
+    } else if (e.type === 'gargoyle') { // a statue... until you come close
+      if (e.stone) { e.vy = Math.min(e.vy + GRAV * dt, 480); move(e, dt); if (seen && Math.abs(dx) < 110 && Math.abs(dy) < 80) { e.stone = false; e.fly = true; e.baseY = e.y - 30; puff(e.x + e.w / 2, e.y + e.h / 2, '#9a9aa6', 12, 80); at(e.x, SFX.screech); } }
+      else { if (e.kb <= 0) { e.vx += Math.sign(dx) * 220 * dt; e.vx = clamp(e.vx, -e.speed, e.speed); e.baseY += clamp(dy, -50, 50) * dt; } e.x += e.vx * dt; e.y = e.baseY + Math.sin(e.t * 5) * 6; e.dir = Math.sign(dx) || e.dir; }
+    } else if (e.type === 'slimeking') { // BOSS: bounds around, shakes the ground, splits as it weakens
+      const ax = G.arenaX * T;
+      if (e.ground && e.kb <= 0) { e.vx *= 0.8; if ((e.jcd -= dt) < 0) { e.jcd = 1.3 + Math.random() * 0.6; e.dir = Math.sign(dx) || e.dir; e.vx = e.dir * (80 + Math.random() * 70); e.vy = -330 - Math.random() * 60; } }
+      if (e.ground && e.prevAir) {
+        G.shake = 0.25; puff(e.x + e.w / 2, e.y + e.h, '#7cff6b', 10, 90); at(e.x, SFX.land);
+        if (G.enemies.filter(o => o.type === 'slime').length < 3 && Math.random() < 0.45) { const m = mkEnemy('slime', 0, 13); m.x = e.x + e.w / 2 - m.w / 2; m.y = e.y + e.h - m.h - 2; m.vy = -200; m.vx = (Math.random() - 0.5) * 160; G.enemies.push(m); }
+      }
+      e.prevAir = !e.ground;
+      if (e.splits < 2 && e.hp < e.maxHp * (1 - (e.splits + 1) / 3)) { e.splits++; G.shake = 0.3; for (const d of [-1, 1]) { const m = mkEnemy('slime', 0, 13); m.x = e.x + e.w / 2; m.y = e.y; m.vx = d * 140; m.vy = -260; G.enemies.push(m); } }
+      e.vy = Math.min(e.vy + GRAV * dt, 480); move(e, dt); e.x = clamp(e.x, ax + 16, ax + 29 * T - e.w - 16);
+    } else if (e.type === 'darkknight') { // BOSS: guards with a shield, then lunges; strike him after his lunge
+      const ax = G.arenaX * T;
+      if (e.mode === 'wind') { e.vx = 0; e.guard = false; if ((e.mt -= dt) <= 0) { e.mode = 'dash'; e.mt = 0.38; at(e.x, SFX.swing); } }
+      else if (e.mode === 'dash') { e.vx = e.dir * 300; e.guard = false; if ((e.mt -= dt) <= 0 || e.hitWall) { e.mode = 'tired'; e.mt = 1.0; } }
+      else if (e.mode === 'tired') { e.vx *= 0.85; e.guard = false; if ((e.mt -= dt) <= 0) { e.mode = 'walk'; e.cd = 1.3 + Math.random(); } }
+      else { e.guard = true; e.dir = Math.sign(dx) || e.dir; e.vx = Math.abs(dx) > 60 ? e.dir * e.speed : 0; if ((e.cd -= dt) < 0) { e.mode = 'wind'; e.mt = 0.45; } if (e.ground && dy < -30 && Math.random() < 0.01) e.vy = -320; }
+      e.vy = Math.min(e.vy + GRAV * dt, 480); move(e, dt); e.x = clamp(e.x, ax + 16, ax + 29 * T - e.w - 16);
+    } else if (e.type === 'lich') { // BOSS: teleports, casts homing orbs, summons spirits
+      const ax = G.arenaX * T, minX = ax + 30, maxX = ax + 29 * T - e.w - 30, hy = 13 * T - 120;
+      e.spit -= dt;
+      if (e.mode === 'out') { e.hidden = true; if ((e.mt -= dt) <= 0) { let nx = minX; for (let k = 0; k < 8; k++) { nx = minX + Math.random() * (maxX - minX); if (Math.abs(nx - h.x) > 90) break; } e.x = nx; e.mode = 'in'; e.mt = 0.4; puff(e.x + e.w / 2, e.y + e.h / 2, e.pal[2], 14, 80); } }
+      else if (e.mode === 'in') { e.hidden = true; if ((e.mt -= dt) <= 0) { e.mode = 'float'; e.hidden = false; e.tp = 3 + Math.random(); } }
+      else {
+        e.hidden = false; e.dir = Math.sign(dx) || e.dir;
+        if ((e.tp -= dt) < 0) { e.mode = 'out'; e.mt = 0.45; puff(e.x + e.w / 2, e.y + e.h / 2, e.pal[2], 14, 80); at(e.x, SFX.cloak); }
+        if ((e.cd -= dt) < 0) { e.cd = 1.7 + Math.random() * 0.6; e.spit = 0.4; for (let j = -1; j <= 1; j++) { const a = Math.atan2(dy, dx) + j * 0.35; G.shots.push({ x: e.x + e.w / 2 - 5, y: e.y + 10, w: 10, h: 10, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110, g: 0, life: 3.2, home: 1.2, dmg: 3, kind: 'orb', col: e.pal[3] }); } at(e.x, SFX.orb); }
+        if (e.hp < e.maxHp * 0.6 && (e.sumT = (e.sumT || 0) - dt) < 0 && G.enemies.filter(o => o.type === 'ghost').length < 3) { e.sumT = 8; for (const d of [-1, 1]) { const g = mkEnemy('ghost', 0, 13); g.x = e.x + d * 40; g.y = g.baseY = e.y; G.enemies.push(g); } banner(`${e.name} SUMMONS SPIRITS!`, 1.5); }
+      }
+      e.y = hy + Math.sin(e.t * 1.6) * 8;
+    } else if (e.type === 'yeti') { // BOSS: hurls snowballs, stomps down icicles
+      const ax = G.arenaX * T;
+      if (e.ground && e.kb <= 0) {
+        e.dir = Math.sign(dx) || e.dir; e.vx = Math.abs(dx) > 50 ? e.dir * e.speed : 0;
+        if ((e.cd -= dt) < 0) { e.cd = 1.6 + Math.random() * 0.8; e.spit = 0.3; G.shots.push({ x: e.x + e.w / 2 - 5, y: e.y + 6, w: 10, h: 10, vx: e.dir * (90 + Math.abs(dx) * 0.5), vy: -260, dmg: 3, kind: 'snow' }); at(e.x, SFX.swing); }
+        if ((e.jcd -= dt) < 0) { e.jcd = 3.5 + Math.random(); e.vy = -380; e.vx = e.dir * 60; }
+      }
+      if (e.ground && e.prevAir) { G.shake = 0.35; at(e.x, SFX.land); puff(e.x + e.w / 2, e.y + e.h, '#ffffff', 12, 90); for (let j = -1; j <= 1; j++) G.shots.push({ x: clamp(h.x + h.w / 2 - 4 + j * 44, ax + 18, ax + 29 * T - 10), y: -16, w: 8, h: 16, vx: 0, vy: 0, g: 650, dmg: 3, kind: 'ice', wait: 0.6 + (j + 1) * 0.15 }); }
+      e.prevAir = !e.ground; e.spit -= dt;
+      e.vy = Math.min(e.vy + GRAV * dt, 480); move(e, dt); e.x = clamp(e.x, ax + 16, ax + 29 * T - e.w - 16);
+    } else if (e.type === 'spiderqueen') { // BOSS: rules the ceiling, spits webs, drops down to crush
+      const ax = G.arenaX * T, minX = ax + 20, maxX = ax + 29 * T - e.w - 20, top = 26, floor = 13 * T - e.h;
+      e.spit -= dt;
+      if (e.mode === 'drop') { e.y += 460 * dt; if (e.y >= floor) { e.y = floor; e.mode = 'rest'; e.mt = 1.0; G.shake = 0.35; at(e.x, SFX.land); puff(e.x + e.w / 2, e.y + e.h, '#c8a0ff', 10, 90); if (Math.random() < 0.6 && G.enemies.filter(o => o.type === 'spider').length < 3) { const m = mkEnemy('spider', 0, 13); m.mode = 'crawl'; m.x = e.x + e.w / 2; m.y = 13 * T - m.h - 2; G.enemies.push(m); } } }
+      else if (e.mode === 'rest') { if ((e.mt -= dt) <= 0) e.mode = 'climb'; }
+      else if (e.mode === 'climb') { e.y -= 150 * dt; if (e.y <= top) { e.y = top; e.mode = 'walk'; e.cd = 1.2 + Math.random(); } }
+      else if (e.mode === 'wind') { e.x += Math.sin(e.t * 50) * 0.6; if ((e.mt -= dt) <= 0) e.mode = 'drop'; }
+      else {
+        e.y = top + Math.sin(e.t * 2) * 3; e.x = clamp(e.x + clamp(dx, -70 * dt, 70 * dt), minX, maxX); e.dir = Math.sign(dx) || e.dir;
+        if ((e.cd -= dt) < 0) {
+          if (Math.abs(dx) < 50 && Math.random() < 0.7) { e.mode = 'wind'; e.mt = 0.5; at(e.x, SFX.screech); }
+          else { e.cd = 1.4 + Math.random(); e.spit = 0.3; const sx = e.x + e.w / 2, sy = e.y + e.h, ddx = h.x + h.w / 2 - sx, ddy = h.y + h.h / 2 - sy, d = Math.hypot(ddx, ddy) || 1; G.shots.push({ x: sx - 5, y: sy, w: 10, h: 10, vx: ddx / d * 160, vy: ddy / d * 160, g: 0, dmg: 1, kind: 'web' }); at(e.x, SFX.swing); }
+        }
+      }
+    } else if (e.type === 'roc') { // BOSS: giant storm bird: swoops, sheds feathers, calls lightning
+      const ax = G.arenaX * T, minX = ax + 20, maxX = ax + 29 * T - e.w - 20, hy = 40;
+      e.spit -= dt;
+      if (e.mode === 'swoop') { e.mt += dt / 1.3; const k = Math.min(1, e.mt); e.x = e.sx + (e.ex - e.sx) * k; e.y = hy + Math.sin(k * Math.PI) * (13 * T - e.h - hy - 4); e.dir = Math.sign(e.ex - e.sx) || 1; if (k >= 1) { e.mode = 'hover'; e.cd = 1.2 + Math.random(); } }
+      else {
+        e.dir = Math.sign(dx) || e.dir; e.x = clamp(e.x + clamp((h.x - e.x) * 0.5, -60, 60) * dt, minX, maxX); e.y += (hy + Math.sin(e.t * 2.5) * 8 - e.y) * Math.min(1, dt * 3);
+        if ((e.cd -= dt) < 0) {
+          const r = Math.random(); e.spit = 0.4;
+          if (r < 0.4) { e.mode = 'swoop'; e.mt = 0; e.sx = e.x; e.ex = e.x < (minX + maxX) / 2 ? maxX : minX; at(e.x, SFX.screech); }
+          else if (r < 0.7) { e.cd = 1.8; for (let j = -1; j <= 1; j++) G.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + e.h, w: 8, h: 8, vx: j * 70 + (dx > 0 ? 40 : -40), vy: 180, g: 100, dmg: 2, kind: 'feather' }); }
+          else { e.cd = 2.2; for (const off of [0, -70 + Math.random() * 140]) G.shots.push({ kind: 'bolt', x: clamp(h.x + h.w / 2 - 5 + off, minX, maxX + e.w), y: 0, w: 10, h: 13 * T, vx: 0, vy: 0, g: 0, wait: 0.8, life: 0.25, dmg: 3, noSolid: true }); }
+        }
+      }
     } else if (e.type === 'imp') { // hovers above you and drops fireballs
       if (e.kb <= 0) {
         if (seen && Math.abs(dx) < 260) { const tx = h.x + h.w / 2 + Math.sin(e.t * 1.3) * 50 - e.w / 2, ty = Math.max(24, h.y - 74); e.vx += (clamp((tx - e.x) * 2, -e.speed, e.speed) - e.vx) * Math.min(1, dt * 3); e.baseY += (ty - e.baseY) * Math.min(1, dt * 1.2); }
@@ -1113,7 +1271,7 @@ function updEnemies(dt) {
       if (damageEnemy(e, swordDmg(h, e))) continue;
       }
     }
-    if (!e.hidden && !(e.frozen > 0) && overlap(h, e)) hurtHero(e.dmg, e.x + e.w / 2);
+    if (!e.hidden && !e.stone && !(e.frozen > 0) && overlap(h, e)) hurtHero(e.dmg, e.x + e.w / 2, false, null, e);
   }
 }
 function sandBurst(e) {
@@ -1130,8 +1288,9 @@ function killEnemy(e) {
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
   G.hitstop = e.boss ? 0.28 : 0.07; G.flash = Math.max(G.flash || 0, e.boss ? 1 : 0.18);
   G.parts.push({ ring: true, x: cx, y: cy, r: 4, vr: e.boss ? 260 : 140, life: e.boss ? 0.6 : 0.3, c: e.boss ? '#fff' : '#ffe9b0' });
-  at(cx, SFX.kill); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff', wyvern: '#ffb04a', frog: '#6ad86a', worm: '#d8906a', archer: '#e8e8dc', imp: '#ff6a2a', tortoise: '#7a9a5a' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
-  dropCoins(cx, cy - 4, e.coins, e.boss ? -260 : -160);
+  at(cx, SFX.kill); puff(cx, cy, { slime: '#7cff6b', bat: '#b07cff', beetle: '#5fb0ff', spitter: '#ff6a9a', ghost: '#e8f0ff', wyvern: '#ffb04a', frog: '#6ad86a', worm: '#d8906a', archer: '#e8e8dc', imp: '#ff6a2a', tortoise: '#7a9a5a', wolf: '#c8d0dc', sprite: '#bff4ff', spider: '#8a6aaa', harpy: '#c88a5a', cloud: '#9aa0b8', gargoyle: '#9a9aa6', slimeking: '#7cff6b', darkknight: '#9aa3b5', lich: '#c8a0ff', yeti: '#ffffff', spiderqueen: '#c84aff', roc: '#8a9ad8' }[e.type] || '#ccc', e.boss ? 30 : 10, e.boss ? 140 : 80);
+  dropCoins(cx, cy - 4, Math.round(e.coins * (SW(G.hero).ab === 'luck' ? 1.5 : 1)), e.boss ? -260 : -160);
+  if (SW(G.hero).ab === 'dawn' && G.hero.hp < G.hero.maxHp) { G.hero.hp++; floatText(G.hero.x + 10, G.hero.y - 6, '+♥', '#ff9ab8', 9); }
   if (e.mini) { // mid-stage boss: open the arena walls and carry on
     G.boss = null; G.bossOn = false; G.midDone = true; G.shake = 0.5; SFX.clear(); G.shots = [];
     for (let y = 0; y < 13; y++) { G.lvl.tiles[y * G.lvl.L + G.arenaX] = 0; G.lvl.tiles[y * G.lvl.L + G.arenaX + 29] = 0; }
@@ -1183,12 +1342,14 @@ function updShots(dt) {
   const h = G.hero, sb = h.atk > 0.03 && h.atk < 0.22 ? swordBox(h) : null;
   for (let i = G.shots.length - 1; i >= 0; i--) {
     const s = G.shots[i];
-    if (s.wait > 0) { s.wait -= dt; continue; } // telegraphed: not active yet
+    if (s.wait > 0) { s.wait -= dt; if (s.wait <= 0 && s.kind === 'bolt') { at(s.x, SFX.thunder); G.flash = Math.max(G.flash || 0, 0.3); } continue; } // telegraphed: not active yet
+    if (s.home > 0) { s.home -= dt; const tx = h.x + h.w / 2 - (s.x + s.w / 2), ty = h.y + h.h / 2 - (s.y + s.h / 2), d = Math.hypot(tx, ty) || 1, sp = Math.hypot(s.vx, s.vy); s.vx += (tx / d * sp - s.vx) * Math.min(1, dt * 2); s.vy += (ty / d * sp - s.vy) * Math.min(1, dt * 2); }
     s.vy += (s.g ?? 600) * dt; s.x += s.vx * dt; s.y += s.vy * dt;
-    let dead = solid(Math.floor((s.x + s.w / 2) / T), Math.floor((s.y + s.h / 2) / T)) || s.y > ROWS * T || (s.life !== undefined && (s.life -= dt) <= 0);
-    if (!dead && sb && overlap(sb, s)) { dead = true; dropCoins(s.x + 4, s.y, 1); SFX.hit(); }
+    let dead = (!s.noSolid && solid(Math.floor((s.x + s.w / 2) / T), Math.floor((s.y + s.h / 2) / T))) || s.y > ROWS * T || (s.life !== undefined && (s.life -= dt) <= 0);
+    if (!dead && AR(h).ab === 'reflect' && s.kind !== 'bolt' && !s.refl && overlap(h, s)) { s.refl = true; if (Math.random() < 0.34) { dead = true; SFX.block(); puff(s.x + 4, s.y + 4, '#e0b0ff', 10, 90); } }
+    if (!dead && sb && s.kind !== 'bolt' && overlap(sb, s)) { dead = true; dropCoins(s.x + 4, s.y, 1); SFX.hit(); }
     else if (!dead && overlap(h, s) && shieldFacing(h, s.x + s.w / 2)) { dead = true; shieldHit(s.dmg >= 3 ? 2 : 1, s.x + s.w / 2, s.y + s.h / 2); }
-    else if (!dead && overlap(h, s)) { hurtHero(s.dmg, s.x + 4); dead = true; }
+    else if (!dead && overlap(h, s)) { if (s.kind === 'web' && AR(h).ab !== 'chill' && h.inv <= 0 && h.cloak <= 0) h.slow = 2.2; hurtHero(s.dmg, s.x + 4, false, s.kind); if (s.kind !== 'bolt') dead = true; }
     if (dead) { puff(s.x + s.w / 2, s.y + s.h / 2, { seed: '#9cff5a', fire: '#ff8a2a', flame: '#ff8a2a', ice: '#e8f8ff', shard: '#bfe8ff', sand: '#e8c98a' }[s.kind] || '#9a8f80', 6); G.shots.splice(i, 1); }
   }
 }
@@ -1210,6 +1371,7 @@ function updParts(dt) {
     const p = G.parts[i]; p.life -= dt;
     if (p.life <= 0) { G.parts.splice(i, 1); continue; }
     if (p.ring) { p.r += p.vr * dt; continue; }
+    if (p.zap || p.bolt) continue;
     p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text && !p.heart) p.vy += 300 * dt;
   }
 }
@@ -1227,8 +1389,8 @@ const ART = {
   potion: ['......kkkk......', '.....kcccck.....', '......kkkk......', '......kWWk......', '......kWWk......', '.....kWWWWk.....', '....kWWWWWWk....', '...kWPPPPPPWk...', '..kPPWPPPPPPPk..', '..kPWPPPPPPPPk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPPpk..', '..kPPPPPPPPppk..', '...kPPPPPPppk...', '....kkkkkkkk....', '................'],
 };
 const TIER = {
-  sword: [{ W: '#f4f6fb', w: '#9aa3b5' }, { W: '#ffffff', w: '#b8c4dc' }, { W: '#d8f2ff', w: '#4a8ad0' }, { W: '#fff6b8', w: '#e0a800' }, { W: '#fff0d0', w: '#c89a50' }, { W: '#e0faff', w: '#3ab8e8' }, { W: '#f4f0ff', w: '#9a88e0' }, { W: '#ffd08a', w: '#e04a10' }, { W: '#ffb0c0', w: '#c0102a' }],
-  armor: [{ A: '#4a8ae0', a: '#2a5aa8' }, { A: '#b07a4a', a: '#6e4526' }, { A: '#c9d0dc', a: '#6a7280' }, { A: '#eef2fa', a: '#9aa3b8' }],
+  sword: [['#f4f6fb', '#9aa3b5'], ['#e8ffd0', '#6ab04a'], ['#fff0d0', '#c89a50'], ['#f4f0ff', '#9a88e0'], ['#ffd08a', '#e04a10'], ['#e0faff', '#3ab8e8'], ['#f8e0ff', '#b06ae0'], ['#fffbd0', '#e0c020'], ['#fff6d8', '#ffb020']].map(([W, w]) => ({ W, w })),
+  armor: [['#4a8ae0', '#2a5aa8'], ['#6ab04a', '#3a7a2a'], ['#d8b070', '#9a7a3a'], ['#c8c0ff', '#7a6ad0'], ['#d8502a', '#8a2a1a'], ['#bfe8ff', '#5aa8d8'], ['#c08aff', '#7a4ab8'], ['#8ae0ff', '#3a9ac8'], ['#ffe9a0', '#d8a83a']].map(([A, a]) => ({ A, a })),
   boots: [{ B: '#9a6a3a', w: '#ddd' }, { B: '#3a7bd5', w: '#e0f0ff' }, { B: '#e8f4ff', w: '#7fd8ff' }],
 };
 const BASE_PAL = { k: '#120a1c', W: '#ffffff', g: '#ffcc33', h: '#7a4a22', p: '#e0a800', b: '#5a3a1a', s: '#3a2214', R: '#ff3a4a', r: '#b01a2a', P: '#ff4a8a', c: '#a0703a', S: '#3a6ad8', Q: '#6a4ab8', q: '#3a2470', e: '#7fffd4', D: '#ff4a6a' };
@@ -1243,17 +1405,20 @@ function itemIcon(kind, tier) {
   ART[kind].forEach((row, py) => [...row].forEach((ch, px) => { const col = pal[ch]; if (ch !== '.' && col) { x.fillStyle = col; x.fillRect(px * 3, py * 3, 3, 3); } }));
   return c;
 }
-const ARMORS = ['Cloth Tunic', 'Leather Mail', 'Chain Mail', 'Plate Armor'], BOOTS = ['Sandals', 'Swift Boots', 'Wind Boots'];
+const BOOTS = ['Sandals', 'Swift Boots', 'Wind Boots'];
 function shopItems() {
   const h = G.hero;
   return [
-    (() => {
-      const nx = SWORDS[h.sword + 1];
-      if (!nx) return { icon: ['sword', h.sword], name: SWORDS[h.sword].n, desc: 'The mightiest blade in the realm', cost: 0, maxed: true };
-      if (nx.stage > G.stage) return { icon: ['sword', h.sword], name: SWORDS[h.sword].n, desc: `Finer blades are sold in the next land`, cost: 0, maxed: true, label: 'LATER' };
-      return { icon: ['sword', h.sword + 1], name: nx.n, desc: `Power ${h.sword + 1} → ${h.sword + 2} · ${nx.fx}`, cost: nx.cost, buy: () => h.sword++ };
+    (() => { // this land's signature sword
+      const k = Math.min(G.stage, SWORDS.length - 1), it = SWORDS[k];
+      if (h.sword >= k) return { icon: ['sword', h.sword], name: SWORDS[h.sword].n, desc: h.sword === k ? `Owned · ${it.fx}` : 'You carry a stronger blade', cost: 0, maxed: true, label: 'OWNED' };
+      return { icon: ['sword', k], name: it.n, desc: `Power ${h.sword + 1} → ${k + 1} · ${it.fx}`, cost: it.cost, buy: () => { h.sword = k; } };
     })(),
-    h.armor < 3 ? { name: ARMORS[h.armor + 1], desc: 'Blocks half a heart more per hit', icon: ['armor', h.armor + 1], cost: [25, 70, 150][h.armor], buy: () => h.armor++ } : { icon: ['armor', 3], name: ARMORS[3], desc: 'Fully armored', cost: 0, maxed: true },
+    (() => { // this land's signature armor
+      const k = Math.min(G.stage, ARMORS.length - 1), it = ARMORS[k];
+      if (h.armor >= k) return { icon: ['armor', h.armor], name: ARMORS[h.armor].n, desc: h.armor === k ? `Owned · ${it.fx}` : 'You wear stronger armor', cost: 0, maxed: true, label: 'OWNED' };
+      return { icon: ['armor', k], name: it.n, desc: `Defence ${AR(h).def} → ${it.def} · ${it.fx}`, cost: it.cost, buy: () => { h.armor = k; } };
+    })(),
     h.boots < 2 ? { name: BOOTS[h.boots + 1], desc: 'Run faster and jump higher', icon: ['boots', h.boots + 1], cost: [40, 110][h.boots], buy: () => h.boots++ } : { icon: ['boots', 2], name: BOOTS[2], desc: 'Fast as the wind', cost: 0, maxed: true },
     h.hearts < 3 ? { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Adds one heart to your life', cost: 50 * (h.hearts + 1), buy: () => { h.hearts++; h.maxHp += 2; h.hp += 2; } } : { icon: ['heart', 0], name: 'Heart Crystal', desc: 'Sold out', cost: 0, maxed: true },
     !h.shield ? { icon: ['shield', 0], name: "Knight's Shield", desc: `Hold ↓ / 🛡 to block shots and hits. Breaks after ${SHIELD_MAX} dents`, cost: 60, buy: () => { h.shield = 1; h.shieldHp = SHIELD_MAX; } } : { icon: ['shield', 0], name: "Knight's Shield", desc: `Equipped · strength ${h.shieldHp}/${SHIELD_MAX}`, cost: 0, maxed: true },
@@ -1472,7 +1637,7 @@ function drawHero(cam, hh) {
   const x = Math.round(h.x - cam), y = Math.round(h.y), f = h.face;
   const P = (dx, dy, w, hh, c) => R(f > 0 ? x + dx * HS : x + h.w - (dx + w) * HS, y + dy * HS, w * HS, hh * HS, c);
   const boot = ['#7a4a22', '#3a7bd5', '#e0f0ff'][h.boots], bootFar = ['#5a3416', '#2a5aa8', '#a8c0d8'][h.boots];
-  const armorCol = ['#3a7bd5', '#8a5a32', '#9aa3b5', '#d8dde8'][h.armor], helm = ['#c8463a', '#c8463a', '#9aa3b5', '#ffcc33'][h.armor];
+  const armorCol = AR(h).col, helm = AR(h).helm;
   const armor = HD.tunic || armorCol, pants = HD.pants, pantsFar = shade(HD.pants, '#000000'), skin = HD.skin;
   // ---- pose: smooth, speed-scaled walk/run cycle, breathing, blinking, jump / fall ----
   const spd = Math.abs(h.vx), moving = h.ground && spd > 6;
@@ -1584,6 +1749,68 @@ function drawEnemy(e, cam) {
     P(0, 10, 3, 2 + wv, '#eef4ff'); P(4, 10, 4, 3 - wv, '#eef4ff'); P(9, 10, 3, 2 + wv, '#eef4ff');
     P(6, 4, 2, 3, '#2a2a5a'); P(9, 4, 2, 3, '#2a2a5a'); P(7, 8, 3, 1, '#2a2a5a'); P(2, 2, 2, 1, '#ffffff');
     ctx.globalAlpha = 1;
+  } else if (e.type === 'wolf') {
+    const st = Math.floor(e.t * (Math.abs(e.vx) > 60 ? 14 : 7)) % 2, c = '#8a94a8', d = '#5a6478';
+    P(-3, 1 + st, 4, 2, c); P(0, 2, 10, 5, c); P(1, 5, 8, 2, '#c8d0dc'); P(9, 1, 5, 5, c); P(13, 3, 2, 2, d); P(10, -1, 2, 2, c); P(12, -1, 1, 2, d); P(12, 2, 1, 1, '#ffcc33');
+    P(1, 7, 2, 2 + st, d); P(4, 7, 2, 2 - st, d); P(7, 7, 2, 2 + st, d); P(10, 6, 2, 3 - st, d);
+  } else if (e.type === 'sprite') {
+    ctx.globalAlpha = 0.85 + Math.sin(G.t * 8 + e.x) * 0.15; P(1, 3, 7, 3, '#9ae8ff'); P(2, 2, 5, 5, '#bff4ff'); P(3, 1, 3, 7, '#e8faff'); P(3, 0, 1, 1, '#ffffff'); P(3, 4, 1, 1, '#2a4a8a'); P(5, 4, 1, 1, '#2a4a8a'); ctx.globalAlpha = 1;
+  } else if (e.type === 'spider') {
+    if (e.mode !== 'crawl') R(x + e.w / 2, Math.max(0, e.baseY - 70), 1, y - Math.max(0, e.baseY - 70), 'rgba(230,230,240,.7)');
+    const lg = Math.floor(e.t * 10) % 2;
+    for (let k = 0; k < 4; k++) { P(1 + k * 3, 6, 1, 2 + ((k + lg) % 2), '#1a1a2a'); P(1 + k * 3, 0, 1, 2 - ((k + lg) % 2), '#1a1a2a'); }
+    P(0, 1, 6, 6, '#3a2a4a'); P(1, 2, 3, 1, '#7a5a9a'); P(6, 2, 5, 4, '#2a2a3a'); P(8, 3, 1, 1, '#ff4a4a'); P(10, 3, 1, 1, '#ff4a4a');
+  } else if (e.type === 'harpy') {
+    const up = Math.floor(e.t * (e.mode === 'dive' ? 16 : 9)) % 2;
+    if (up) { P(-2, -4, 7, 5, '#c88a5a'); P(9, -4, 7, 5, '#c88a5a'); } else { P(-3, 4, 7, 3, '#c88a5a'); P(10, 4, 7, 3, '#c88a5a'); }
+    P(3, 3, 8, 7, '#a86a4a'); P(4, 0, 6, 4, '#f0d0b0'); P(3, -1, 8, 2, '#5a3a8a'); P(3, 0, 1, 4, '#5a3a8a'); P(7, 1, 1, 1, '#000'); P(9, 1, 1, 1, '#000');
+    P(4, 10, 1, 2, '#ffcc33'); P(8, 10, 1, 2, '#ffcc33');
+  } else if (e.type === 'cloud') {
+    const c = '#6a7088', d = '#4a5068'; P(2, 3, 18, 6, c); P(5, 0, 7, 5, c); P(11, 1, 8, 5, c); P(0, 5, 22, 4, d); P(6, 1, 3, 1, '#8a90a8');
+    P(7, 4, 2, 1, '#ffffff'); P(13, 4, 2, 1, '#ffffff'); P(7, 3, 2, 1, d); P(13, 3, 2, 1, d);
+    if (e.spit > 0 && Math.floor(G.t * 20) % 2) { P(9, 9, 2, 2, '#fff6a0'); P(10, 11, 2, 2, '#fff6a0'); }
+  } else if (e.type === 'gargoyle') {
+    const c = e.stone ? '#7a7a86' : '#6a6a7a', d = '#4a4a56', up = !e.stone && Math.floor(e.t * 10) % 2;
+    if (e.stone) { P(0, 4, 3, 8, d); P(10, 4, 3, 8, d); } else if (up) { P(-4, -2, 5, 6, d); P(12, -2, 5, 6, d); } else { P(-4, 5, 5, 4, d); P(12, 5, 5, 4, d); }
+    P(2, 4, 9, 8, c); P(3, 0, 7, 5, c); P(3, -2, 1, 2, d); P(9, -2, 1, 2, d); P(4, 12, 2, 2, d); P(7, 12, 2, 2, d);
+    P(5, 2, 1, 1, e.stone ? '#3a3a46' : '#ff3a3a'); P(8, 2, 1, 1, e.stone ? '#3a3a46' : '#ff3a3a'); P(5, 4, 3, 1, d);
+  } else if (e.type === 'slimeking') {
+    const sq = e.ground ? Math.round(Math.abs(Math.sin(e.t * 4)) * 2) : -1;
+    P(2, 4 + sq, 22, 16 - sq, '#3fbf3a'); P(0, 9 + sq, 26, 11 - sq, '#3fbf3a'); P(4, 5 + sq, 8, 3, '#9cff8a'); P(2, 17, 22, 3, '#2a8a2a');
+    P(7, 0 + sq, 12, 4, '#ffcc33'); P(7, -2 + sq, 2, 2, '#ffcc33'); P(12, -3 + sq, 2, 3, '#ffcc33'); P(17, -2 + sq, 2, 2, '#ffcc33'); P(12, 1 + sq, 2, 2, '#ff3a6a');
+    P(15, 9 + sq, 3, 3, '#fff'); P(16, 10 + sq, 2, 2, '#000'); P(8, 9 + sq, 3, 3, '#fff'); P(9, 10 + sq, 2, 2, '#000'); P(10, 14 + sq, 7, 1, '#1a5a1a');
+  } else if (e.type === 'darkknight') {
+    const [c1, c2, c3, eye] = e.pal || ['#3a3a4a', '#22222e', '#9aa3b5', '#ff3a3a'], dash = e.mode === 'dash', wind = e.mode === 'wind';
+    P(2, 12, 4, 8, c2); P(7, 12, 4, 8, c2); P(1, 5, 11, 8, c1); P(2, 6, 9, 1, c3); P(2, 0, 9, 6, c1); P(2, 0, 9, 1, c3); P(7, 2, 3, 1, (wind && Math.floor(G.t * 16) % 2) ? '#ffffff' : eye);
+    P(5, -3, 2, 3, c3); P(3, -4, 2, 2, eye);
+    if (e.guard) { P(11, 5, 4, 10, c2); P(12, 6, 2, 8, c3); P(12, 9, 2, 1, eye); }
+    if (dash || e.mode === 'tired') { P(11, 8, 12, 2, '#e8ecf4'); P(10, 7, 2, 4, c3); } else if (wind) { P(-2, -6, 2, 12, '#e8ecf4'); P(-3, 5, 4, 1, c3); } else P(0, 2, 1, 10, '#c8ccd8');
+  } else if (e.type === 'lich') {
+    const [c1, c2, c3, eye] = e.pal || ['#4a3a6a', '#2a1a40', '#b8a8ff', '#5affb0'];
+    ctx.globalAlpha = e.hidden ? 0.15 : 1;
+    P(2, 8, 10, 14, c1); P(1, 18, 12, 4, c2); P(3, 21 + Math.round(Math.sin(e.t * 6)), 8, 1, c2); P(3, 9, 8, 1, c3);
+    P(3, 1, 8, 7, '#e8e4d8'); P(4, 3, 2, 2, '#1a1a1a'); P(8, 3, 2, 2, '#1a1a1a'); P(4, 3, 1, 1, eye); P(8, 3, 1, 1, eye); P(5, 6, 4, 1, '#8a8478');
+    P(2, -1, 10, 2, c3); P(3, -3, 1, 2, c3); P(7, -4, 1, 3, c3); P(10, -3, 1, 2, c3);
+    P(13, 2, 1, 20, '#5a4030'); const g = e.spit > 0 ? 3 : 2; P(12.5 - g / 2, 0, g + 1, g + 1, eye);
+    ctx.globalAlpha = 1;
+  } else if (e.type === 'yeti') {
+    const st = Math.floor(e.t * 6) % 2 && Math.abs(e.vx) > 5, f = '#eef4fa', sh = '#b8c8d8';
+    P(4, 20, 6, 6 - (st ? 1 : 0), sh); P(14, 20, 6, 6 - (st ? 0 : 1), sh); P(2, 6, 20, 16, f); P(4, 2, 16, 8, f); P(2, 18, 20, 2, sh);
+    P(8, 4, 10, 7, '#7aa8d8'); P(10, 6, 2, 2, '#1a2a4a'); P(15, 6, 2, 2, '#1a2a4a'); P(11, 9, 5, 1, '#3a5a8a'); P(12, 10, 1, 1, '#fff'); P(14, 10, 1, 1, '#fff');
+    if (e.spit > 0) { P(18, 0, 6, 8, f); P(20, -3, 5, 5, '#ffffff'); } else { P(18, 8, 6, 10, f); } P(-2, 8, 5, 10, f); P(4, 0, 3, 3, sh); P(17, 0, 3, 3, sh);
+  } else if (e.type === 'spiderqueen') {
+    if (e.mode !== 'walk' && e.mode !== 'wind') R(x + e.w / 2, 0, 1, y, 'rgba(230,220,255,.8)');
+    const lg = Math.floor(e.t * 8) % 2;
+    for (let k = 0; k < 4; k++) { P(2 + k * 6, 12, 2, 4 + ((k + lg) % 2), '#4a1a5a'); P(2 + k * 6, -2 + ((k + lg) % 2), 2, 3, '#4a1a5a'); P(-2 + k * 7, 8, 3, 2, '#4a1a5a'); }
+    P(0, 2, 15, 11, '#7a3a9a'); P(1, 3, 13, 2, '#9a5aba'); P(3, 5, 8, 2, '#ff7aff'); P(5, 8, 4, 3, '#ff7aff'); P(14, 4, 11, 8, '#6a2a8a');
+    P(18, 6, 2, 2, '#ff3a3a'); P(21, 6, 2, 2, '#ff3a3a'); P(19, 4, 1, 1, '#ff3a3a'); P(22, 4, 1, 1, '#ff3a3a'); P(16, 1, 6, 3, '#ffcc33'); P(17, -1, 1, 2, '#ffcc33'); P(20, -1, 1, 2, '#ffcc33');
+    P(23, 10, 2, 3, '#e8e8f0');
+  } else if (e.type === 'roc') {
+    const up = Math.floor(e.t * (e.mode === 'swoop' ? 14 : 7)) % 2;
+    if (up) { P(4, -8, 14, 8, '#6a7ab8'); P(6, -12, 9, 4, '#6a7ab8'); P(8, -9, 1, 8, '#a8b8e8'); P(12, -11, 1, 10, '#a8b8e8'); } else { P(4, 10, 14, 6, '#6a7ab8'); P(6, 16, 9, 4, '#6a7ab8'); }
+    P(0, 6, 6, 4, '#3a4a7a'); P(-3, 4, 4, 3, '#3a4a7a'); P(4, 4, 18, 10, '#4a5a8a'); P(6, 9, 14, 4, '#8a9ad8'); P(20, 1, 7, 7, '#4a5a8a'); P(26, 4, 4, 2, '#ffcc33'); P(28, 5, 2, 2, '#e0a000');
+    P(23, 3, 2, 2, '#ffffff'); P(24, 3, 1, 1, '#000'); P(21, 0, 4, 2, '#fff6a0'); P(10, 14, 2, 3, '#ffcc33'); P(15, 14, 2, 3, '#ffcc33');
+    if (e.spit > 0 && Math.floor(G.t * 20) % 2) { P(12, -2, 2, 2, '#fff6a0'); P(18, 0, 2, 2, '#fff6a0'); }
   } else if (e.type === 'frog') {
     const air = !e.ground, g1 = '#3a9a3a', g2 = '#4ab84a', lg = '#2a7a2a';
     P(1, 3, 10, 5, g1); P(2, 2, 8, 2, g2); P(3, 6, 6, 2, '#c8f0a0');
@@ -1724,7 +1951,7 @@ function drawHUD() {
   if (WX.data && !WX.unreachable) { const [icon] = WX_LOOK(WX.data.code); text(`${icon} ${fmtT(WX.data.temp)}`, W - 8, gear ? 38 : 28, 7, '#dfe8ff', 'right'); } // small local temp while playing
   if (h.cloak > 0) { text('INVISIBLE', 8, 38, 7, '#c8b0ff'); R(8, 48, 50, 3, '#000'); R(8, 48, 50 * h.cloak / 6, 3, '#b08aff'); }
   text(`STAGE ${G.stage}`, W - 8, 7, 8, '#fff', 'right');
-  text(`${SW(h).n.toUpperCase()} (${h.sword + 1})  ARM ${h.armor}  BTS ${h.boots}`, W - 8, 18, 7, SW(h).glow || '#e8e0ff', 'right');
+  text(`${SW(h).n.toUpperCase()} · ${AR(h).n.toUpperCase()}`, W - 8, 18, 7, SW(h).glow || '#e8e0ff', 'right');
   if (G.boss) {
     const b = G.boss, bw = 200;
     text(b.name, W / 2, H - 22, 7, '#ffb08a', 'center');
@@ -1771,6 +1998,14 @@ function draw() {
         if (s.wait > 0) { if (Math.floor(G.t * 12) % 2) { R(x + 2, 2, 4, 4, '#ffffff'); R(x, 3, 8, 2, '#bfe8ff'); } }
         else { R(x, s.y, 8, 6, '#e8f8ff'); R(x + 1, s.y + 6, 6, 5, '#bfe8ff'); R(x + 2, s.y + 11, 4, 3, '#8fd0f0'); R(x + 3, s.y + 14, 2, 2, '#4a8ab8'); R(x + 1, s.y + 1, 1, 8, '#fff'); }
       }
+      else if (s.kind === 'bolt') {
+        if (s.wait > 0) { if (Math.floor(G.t * 16) % 2) for (let yy = s.y; yy < s.y + s.h; yy += 8) R(x + 4, yy, 2, 4, 'rgba(255,250,180,.7)'); }
+        else { ctx.strokeStyle = '#fffbd0'; ctx.lineWidth = 4; ctx.beginPath(); let px = x + 5; ctx.moveTo(px, s.y); for (let yy = s.y; yy <= s.y + s.h; yy += 14) { px = x + 5 + (Math.random() - 0.5) * 12; ctx.lineTo(px, yy); } ctx.stroke(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      }
+      else if (s.kind === 'orb') { const c = s.col || '#c84aff'; ctx.fillStyle = c; ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.arc(x + 5, s.y + 5, 8, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(x + 5, s.y + 5, 4.5, 0, 7); ctx.fill(); R(x + 3, s.y + 3, 2, 2, '#ffffff'); }
+      else if (s.kind === 'snow') { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x + 5, s.y + 5, 5, 0, 7); ctx.fill(); R(x + 5, s.y + 5, 3, 3, '#c8dcf0'); }
+      else if (s.kind === 'web') { ctx.strokeStyle = '#e8e8f0'; ctx.lineWidth = 1; ctx.beginPath(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 4 + G.t * 4; ctx.moveTo(x + 5 - Math.cos(a) * 6, s.y + 5 - Math.sin(a) * 6); ctx.lineTo(x + 5 + Math.cos(a) * 6, s.y + 5 + Math.sin(a) * 6); } ctx.stroke(); ctx.beginPath(); ctx.arc(x + 5, s.y + 5, 3.5, 0, 7); ctx.stroke(); }
+      else if (s.kind === 'feather') { R(x, s.y + 3, 8, 2, '#6a7ab8'); R(x + 1, s.y + 2, 5, 1, '#a8b8e8'); R(x + 6, s.y + 3, 2, 2, '#e8eeff'); }
       else if (s.kind === 'arrow') { const d = Math.sign(s.vx), hx = d > 0 ? x + s.w - 3 : x; R(x, s.y + 1, s.w, 2, '#c8a060'); R(hx, s.y, 3, 4, '#d8dde8'); R(d > 0 ? x : x + s.w - 3, s.y - 1, 3, 2, '#ff6a6a'); R(d > 0 ? x : x + s.w - 3, s.y + 3, 3, 2, '#ff6a6a'); }
       else if (s.kind === 'shard') { R(x, s.y + 2, 8, 4, '#8fd0f0'); R(x + 2, s.y, 4, 8, '#e8f8ff'); }
       else if (s.kind === 'sand') { R(x, s.y, 8, 8, '#7a5a2a'); R(x + 1, s.y + 1, 6, 6, '#e8c98a'); R(x + 2, s.y + 2, 2, 2, '#fff0c8'); }
@@ -1784,6 +2019,8 @@ function draw() {
   for (const p of G.parts) {
     ctx.globalAlpha = Math.min(1, p.life * 2);
     if (p.ring) { ctx.strokeStyle = p.c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x - cam, p.y, p.r, 0, 7); ctx.stroke(); }
+    else if (p.zap) { ctx.strokeStyle = p.c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x - cam, p.y); for (let k = 1; k <= 4; k++) ctx.lineTo(p.x - cam + (p.x2 - p.x) * k / 4 + (k < 4 ? (Math.random() - 0.5) * 8 : 0), p.y + (p.y2 - p.y) * k / 4 + (k < 4 ? (Math.random() - 0.5) * 8 : 0)); ctx.stroke(); }
+    else if (p.bolt) { ctx.strokeStyle = '#fffbd0'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(p.x - cam, 0); for (let yy = 0; yy <= p.y; yy += 12) ctx.lineTo(p.x - cam + (Math.random() - 0.5) * 12, yy); ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     else if (p.heart) drawHeart(Math.round(p.x - cam), Math.round(p.y), 1);
     else if (p.text) text(p.text, p.x - cam, p.y, p.size || 8, p.c, 'center'); else R(p.x - cam, p.y, p.sz, p.sz, p.c);
   }
@@ -1810,7 +2047,7 @@ function draw() {
     return;
   }
   drawHUD();
-  if (G.state === 'pause') overlay('PAUSED', [['Press P or the ▶ button to resume'], [`Music: ${Tracks.style === 'tracks' ? 'Soundtrack' : 'Classic chip'}  (press N or tap here to switch)`, '#c8b0ff', 8]]);
+  if (G.state === 'pause') overlay('PAUSED', [['Press P or the ▶ button to resume'], [`Music: ${STYLE_NAMES[Tracks.style]}  (press N or tap here to switch)`, '#c8b0ff', 8]]);
   if (G.state === 'ending') {
     const t = G.deadT;
     R(0, 36, W, 104, 'rgba(10,6,24,.55)');
@@ -1878,9 +2115,9 @@ function collectLights(cam) {
     L.push({ x: h.x - cam + h.w / 2, y: h.y + h.h / 2, r: fx.dark > 0.3 ? 105 : 60, c: '255,226,180', a: 0.95, cut: true });
     if (SW(h).glow) L.push({ x: h.x - cam + h.w / 2 + h.face * 12, y: h.y + 12, r: 34, c: hexRgb(SW(h).glow), a: 0.8 });
     for (const e of G.enemies) { const x = e.x - cam + e.w / 2; if (!on(x) || e.hidden) continue;
-      const c = { imp: '255,120,40', ghost: '180,200,255', wyvern: e.kind === 4 ? hexRgb(e.pal[3]) : null, boss: e.kind >= 3 ? hexRgb(e.pal[4]) : null }[e.type];
+      const c = { sprite: '170,240,255', lich: e.pal ? hexRgb(e.pal[3]) : '120,255,180', cloud: e.spit > 0 ? '255,250,170' : null, imp: '255,120,40', ghost: '180,200,255', wyvern: e.kind === 4 ? hexRgb(e.pal[3]) : null, boss: e.kind >= 3 ? hexRgb(e.pal[4]) : null }[e.type];
       if (c) L.push({ x, y: e.y + e.h / 2, r: e.boss ? 80 : 34, c, a: 0.8 }); if (e.burn > 0) L.push({ x, y: e.y + e.h / 2, r: 30, c: '255,120,30', a: 0.7 }); if (e.frozen > 0) L.push({ x, y: e.y + e.h / 2, r: 26, c: '160,230,255', a: 0.5 }); }
-    for (const s of G.shots) { const x = s.x - cam; if (!on(x)) continue; const c = { fire: '255,120,30', flame: '255,120,30', ice: '150,220,255', shard: '150,220,255', seed: '150,255,90' }[s.kind]; if (c) L.push({ x: x + 4, y: s.y + 4, r: s.kind === 'seed' ? 16 : 38, c, a: 0.8 }); }
+    for (const s of G.shots) { const x = s.x - cam; if (!on(x)) continue; const c = { fire: '255,120,30', flame: '255,120,30', ice: '150,220,255', shard: '150,220,255', seed: '150,255,90', orb: hexRgb(s.col || '#c84aff'), bolt: s.wait > 0 ? null : '255,250,200' }[s.kind]; if (c) L.push({ x: x + 4, y: s.kind === 'bolt' ? s.y + s.h - 10 : s.y + 4, r: s.kind === 'seed' ? 16 : s.kind === 'bolt' ? 90 : 38, c, a: 0.8 }); }
     for (const w of G.waves) L.push({ x: w.x - cam + 10, y: w.y + 12, r: 40, c: hexRgb(w.col), a: 0.8 });
     if (G.princess) L.push({ x: G.princess.x - cam + 10, y: G.princess.y + 14, r: 46, c: '255,170,210', a: 0.7 });
   }

@@ -1,8 +1,8 @@
 MY LITTLE SWORD ADVENTURE
 =========================
 
-A retro sword platformer. Fight through 8 lands, beat the Wyvern and the
-Golem in each, catch coins high in the air, buy better gear, and rescue
+A retro sword platformer. Fight through 8 lands, beat each land's two
+bosses, catch coins high in the air, buy better gear, and rescue
 the princess!
 
 HOW TO START
@@ -46,5 +46,7 @@ TIPS
   - Shell Tortoises block your sword from the front: hit them from behind.
   - Watch for dust: a Sand Worm is about to burst out.
   - Your shield breaks after enough hits: buy a new one in the shop.
-  - Each land's shop sells new swords. The magic ones freeze, burn, and
-    fire crescent waves.
+  - Each land's shop sells its own signature sword and armor, each with a
+    special power (crescent waves, fire, frost, crystal shards, lightning,
+    regrowing hearts, thorns, fireproofing, double jump, a second life...).
+  - Press N to switch music: Mythic orchestral / Retro chiptune / Classic chip.
