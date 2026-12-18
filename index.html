@@ -844,7 +844,7 @@ function newGame(start = 1) {
   if (start > 1) { // starter kit so a later land is fair: gear and coins to match
     const h = G.hero, k = start - 1;
     h.sword = Math.min(SWORDS.length - 1, k); h.armor = Math.min(ARMORS.length - 1, k); h.boots = Math.min(2, Math.floor(k / 2));
-    h.hearts = Math.min(3, Math.floor(k / 2)); h.maxHp = 6 + h.hearts * 2; h.hp = h.maxHp; h.coins = 80 * k;
+    h.hearts = Math.min(3, Math.floor(k / 2)); h.maxHp = Math.min(MAX_HP, 6 + h.hearts * 2 + k * 2); h.hp = h.maxHp; h.coins = 80 * k;
   }
 }
 // ---------- stage clear celebration: fireworks, confetti, a victory dance, a tally and up to 3 stars ----------
@@ -854,7 +854,9 @@ function celebrate() {
   const bonus = Math.round(((st.hits === 0 ? 40 : 0) + (fast ? 25 : 0) + stars * 10) * (1 + G.stage * 0.25));
   G.cele = { t: 0, coins: G.total - st.coins0, kills: st.kills, time: st.t, hits: st.hits, fast, stars, bonus, shown: 0, fw: 0.15, hop: 0.4, tk: 0, paid: false };
   G.clearT = 6.5; SFX.fanfare(); G.shake = 0.3;
+  const h = G.hero; if (h.maxHp < MAX_HP) { h.maxHp += 2; G.cele.heart = true; } h.hp = h.maxHp; // a brand-new heart, full health
 }
+const MAX_HP = 40;
 function firework(x, y) {
   const col = ['#ff5a5a', '#ffe27a', '#5affa8', '#7ab8ff', '#ff8aff', '#ffb04a'][Math.floor(Math.random() * 6)], n = 26 + Math.floor(Math.random() * 10);
   for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, sp = 60 + Math.random() * 55; G.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20, life: 0.8 + Math.random() * 0.5, c: k % 4 ? col : '#ffffff', sz: 2 }); }
@@ -867,6 +869,7 @@ function updCelebration(dt) {
   if (h.ground && (c.hop -= dt) <= 0) { c.hop = 0.75; h.vy = -230; h.sx = 0.8; h.sy = 1.25; h.face = -h.face; } // victory hops, turning to the crowd
   if (c.t > 0.4 && c.t < 1.3 && (c.tk -= dt) <= 0) { c.tk = 0.06; SFX.tick(); }
   if (c.t > 1.6 + c.shown * 0.35 && c.shown < c.stars) { SFX.star(c.shown); c.shown++; }
+  if (c.heart && c.t > 3.3 && !c.heartShown) { c.heartShown = true; SFX.heart ? SFX.heart() : SFX.star(3); for (let i = 0; i < 10; i++) G.parts.push({ heart: true, x: h.x + h.w / 2 + (Math.random() - 0.5) * 30, y: h.y - 4, vx: (Math.random() - 0.5) * 50, vy: -50 - Math.random() * 40, life: 1.1 }); floatText(h.x + h.w / 2, h.y - 22, '+1 HEART!', '#ff9ab8', 10); }
   if (c.t > 2.7 && !c.paid) { c.paid = true; h.coins += c.bonus; G.total += c.bonus; SFX.big(); floatText(h.x + h.w / 2, h.y - 10, '+' + c.bonus, '#ffe27a', 10); }
 }
 function drawStar(cx, cy, r, fill, edge) {
@@ -886,7 +889,7 @@ function drawCelebration() {
   row(2, 1.0, 'Time', `${Math.floor(c.time / 60)}:${String(Math.floor(c.time % 60)).padStart(2, '0')}${c.fast ? '  FAST!' : ''}`, c.fast ? '#7cff6b' : '#ffffff');
   row(3, 1.3, 'Hits taken', c.hits === 0 ? '0  FLAWLESS!' : '' + c.hits, c.hits === 0 ? '#7cff6b' : '#ffffff');
   for (let k = 0; k < 3; k++) { const on = k < c.shown, at = 1.6 + k * 0.35, pop = on ? 1 + Math.max(0, 0.5 - (t - at) * 3) : 1; drawStar(W / 2 - 34 + k * 34, py + 72 + (k === 1 ? -3 : 0), 10 * pop, on ? '#ffd84a' : 'rgba(60,50,90,.9)', on ? '#fff3a8' : '#5a4a8a'); }
-  if (t > 2.7) { const pul = 1 + Math.sin(t * 10) * 0.06; text(`BONUS +${c.bonus}`, W / 2, py + 108, Math.round(12 * pul), '#ffe27a', 'center'); }
+  if (t > 2.7) { const pul = 1 + Math.sin(t * 10) * 0.06; text(`BONUS +${c.bonus}` + (c.heart && t > 3.3 ? '   +1 ♥' : ''), W / 2, py + 108, Math.round(12 * pul), '#ffe27a', 'center'); }
   ctx.globalAlpha = 1;
 }
 function banner(m, t = 2.5) { G.msg = m; G.msgT = t; }
@@ -1553,7 +1556,7 @@ function updParts(dt) {
     if (p.ring) { p.r += p.vr * dt; continue; }
     if (p.zap || p.bolt) continue;
     if (p.conf) p.vx = Math.sin(G.t * 4 + p.ph) * 35; // confetti flutters down
-    p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text && !p.heart && !p.conf) p.vy += 300 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text && !p.heart && !p.conf && !p.float) p.vy += 300 * dt;
   }
 }
 
@@ -1818,6 +1821,43 @@ const HEROES = [
   { id: 'robot', name: 'BOLT', desc: 'Robot knight', tunic: '#6a7a94', pants: '#4a5468', skin: '#9aa3b5', visor: '#5affe8' },
 ];
 let HERO_SEL = clamp(store.get('coinblade.hero', 0) | 0, 0, HEROES.length - 1);
+// Each blade leaves its own trail: fire, frost, lightning, moonlight, crystal, sand, leaves, sea spray, venom, stars, dawn light
+const TRAIL_COL = { burn: '#ff6a1a', freeze: '#9ae8ff', storm: '#fff27a', wave: '#c8b8ff', shards: '#e08aff', luck: '#9cff6a', wide: '#f4d6a0', dawn: '#ffd84a', tide: '#4ac8ff', drain: '#8aff4a', venom: '#3aff8a', stars: '#ffe27a' };
+function swordTrail(h, cam, y, f, p) {
+  const ab = SW(h).ab, r = swordBox(h).w - 2, cx = (f > 0 ? h.x + h.w : h.x) - cam - f * 6, cy = y + 7 * HS;
+  const k = clamp((p - 0.25) / 0.4, 0, 1), fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1; if (k <= 0 || fade <= 0) return;
+  const a1 = -1.7 + 2.3 * k, a0 = Math.max(-1.7, a1 - 1.7), N = 14, col = TRAIL_COL[ab] || '#ffffff', live = G.state === 'play';
+  const pt = (a, rr = r) => { const A = f > 0 ? a : Math.PI - a; return [cx + Math.cos(A) * rr, cy + Math.sin(A) * rr]; };
+  const seg = (lw, c, alpha, jit = 0, rr = r) => { for (let i = 0; i < N; i++) { const [x0, y0] = pt(a0 + (a1 - a0) * i / N, rr + (Math.random() - 0.5) * jit), [x1, y1] = pt(a0 + (a1 - a0) * (i + 1) / N, rr + (Math.random() - 0.5) * jit); ctx.globalAlpha = alpha * fade * (i + 1) / N; ctx.strokeStyle = c; ctx.lineWidth = lw * (0.35 + 0.65 * (i + 1) / N); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); } };
+  const dots = (n, c, sz, spread = 8) => { for (let j = 0; j < n; j++) { const a = a0 + (a1 - a0) * Math.random(), [px, py] = pt(a, r + (Math.random() - 0.5) * spread); ctx.globalAlpha = fade * (0.4 + 0.6 * (a - a0) / (a1 - a0 || 1)); R(px - sz / 2, py - sz / 2, sz, sz, c); } };
+  const emit = (c, vy, n = 1, sz = 2) => { if (!live) return; const [tx, ty] = pt(a1); for (let j = 0; j < n; j++) G.parts.push({ x: tx + cam + (Math.random() - 0.5) * 6, y: ty + (Math.random() - 0.5) * 6, vx: (Math.random() - 0.5) * 40, vy, life: 0.35 + Math.random() * 0.2, c, sz }); };
+  ctx.save(); ctx.lineCap = 'round';
+  if (ab === 'burn') { // a line of fire with licking flame tongues and embers
+    seg(11, '#ff2a0a', 0.45, 4); seg(7, '#ff8a2a', 0.85, 2); seg(2.5, '#ffe27a', 1);
+    for (let i = 2; i <= N; i += 2) { const [fx, fy] = pt(a0 + (a1 - a0) * i / N, r + 3), hg = 4 + Math.random() * 7; ctx.globalAlpha = fade * i / N; R(fx - 1.5, fy - hg, 3, hg, Math.random() < 0.5 ? '#ff8a2a' : '#ffcc33'); R(fx - 0.5, fy - hg - 2, 1, 2, '#fff3a8'); }
+    emit(Math.random() < 0.5 ? '#ffb04a' : '#ff5a1a', -70, 2);
+  } else if (ab === 'freeze') { seg(7, '#4ab8ff', 0.4); seg(4, col, 0.8); seg(1.5, '#ffffff', 1); dots(6, '#ffffff', 2, 12); emit('#e8f8ff', 20); }
+  else if (ab === 'storm') { seg(6, col, 0.35); for (let b = 0; b < 2; b++) { ctx.globalAlpha = fade; ctx.strokeStyle = b ? '#ffffff' : col; ctx.lineWidth = b ? 1.5 : 3; ctx.beginPath(); for (let i = 0; i <= N; i++) { const [px, py] = pt(a0 + (a1 - a0) * i / N, r + (Math.random() - 0.5) * 12); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke(); } emit('#fffbd0', -30); }
+  else if (ab === 'wave') { seg(6, col, 0.6); seg(2, '#ffffff', 0.7, 0, r - 7); seg(1.5, '#ffffff', 0.9); dots(3, '#ffffff', 1.5); }
+  else if (ab === 'shards') { seg(5, col, 0.7); seg(1.5, '#ffffff', 0.9); for (let j = 0; j < 5; j++) { const [px, py] = pt(a0 + (a1 - a0) * Math.random(), r + (Math.random() - 0.5) * 14); ctx.globalAlpha = fade; ctx.fillStyle = Math.random() < 0.5 ? '#e8b8ff' : '#5affe8'; ctx.beginPath(); ctx.moveTo(px, py - 3); ctx.lineTo(px + 2, py); ctx.lineTo(px, py + 3); ctx.lineTo(px - 2, py); ctx.fill(); } }
+  else if (ab === 'dawn') { seg(12, '#ffb030', 0.3); seg(6, col, 0.8); seg(2.5, '#ffffff', 1); const [tx, ty] = pt(a1); ctx.globalAlpha = fade * 0.7; ctx.strokeStyle = '#fff3a8'; ctx.lineWidth = 1; for (let j = 0; j < 6; j++) { const a = j * Math.PI / 3 + G.t * 3; ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + Math.cos(a) * 9, ty + Math.sin(a) * 9); ctx.stroke(); } emit('#ffe9a0', -40); }
+  else if (ab === 'tide') { seg(6, col, 0.7); seg(2, '#e8fbff', 0.9, 0, r - 3); emit('#9ae8ff', -60, 2); }
+  else if (ab === 'venom' || ab === 'drain') { seg(6, col, 0.7); seg(1.5, '#eaffd0', 0.9); emit(col, 60); }
+  else if (ab === 'stars') { seg(5, col, 0.6); seg(1.5, '#ffffff', 0.9); for (let j = 0; j < 4; j++) { const [px, py] = pt(a0 + (a1 - a0) * Math.random(), r + (Math.random() - 0.5) * 14); ctx.globalAlpha = fade; R(px - 2, py, 5, 1, '#fff3a8'); R(px, py - 2, 1, 5, '#fff3a8'); } }
+  else if (ab === 'luck') { seg(5, col, 0.6); seg(1.5, '#ffffff', 0.8); if (live && Math.random() < 0.5) emit(Math.random() < 0.5 ? '#6ab04a' : '#9cff6a', -20, 1, 3); }
+  else if (ab === 'wide') { seg(9, col, 0.45, 3); seg(2, '#fff0c8', 0.8); dots(5, '#e8c98a', 2, 14); }
+  else { seg(3, '#ffffff', 0.55); }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+// Better armor gives off a stronger glow in its own colour
+function drawArmorGlow(cam) {
+  const h = G.hero; if (!h || !h.armor || h.cloak > 0) return;
+  const a = AR(h), tier = h.armor, pul = 0.85 + 0.15 * Math.sin(G.t * 2.4), x = h.x - cam + h.w / 2, y = h.y + h.h / 2, r = (18 + tier * 3) * pul;
+  const g = ctx.createRadialGradient(x, y, 2, x, y, r); g.addColorStop(0, `rgba(${hexRgb(a.helm)},${(0.05 + tier * 0.018) * pul})`); g.addColorStop(0.65, `rgba(${hexRgb(a.col)},${(0.03 + tier * 0.012) * pul})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  if (tier >= 4 && G.state === 'play' && Math.random() < tier * 0.04) G.parts.push({ x: h.x + Math.random() * h.w, y: h.y + h.h * (0.3 + Math.random() * 0.6), vx: 0, vy: -25 - Math.random() * 20, life: 0.5, c: Math.random() < 0.5 ? a.col : a.helm, sz: 2, float: true });
+  ctx.restore();
+}
 function drawHero(cam, hh) {
   const h = hh || G.hero, HD = HEROES[h.skin != null ? h.skin : HERO_SEL]; if (h.inv > 0 && Math.floor(G.t * 20) % 2 && G.state === 'play') return;
   if (h.cloak > 0) ctx.globalAlpha = h.cloak < 1.5 && Math.floor(G.t * 10) % 2 ? 0.6 : 0.28;
@@ -1886,7 +1926,7 @@ function drawHero(cam, hh) {
     if (p < 0.3) { P(-2, -6, 2, 8, blade); P(-3, 1, 4, 1, '#8a5a00'); }
     else {
       P(8, 6, 2, 2, '#f5c89a'); P(10, 5, 1, 4, '#8a5a00'); P(11, 6, blen, 2, blade); P(11, 6, blen, 1, '#fff');
-      if (p < 0.75) { ctx.globalAlpha = 0.6; const sb = swordBox(h); ctx.strokeStyle = SW(h).glow || '#fff'; ctx.lineWidth = h.sword >= 4 ? 4 : 3; ctx.beginPath(); const cx = (f > 0 ? h.x + h.w : h.x) - cam; ctx.arc(cx, y + 7 * HS, sb.w - 4, f > 0 ? -1.2 : Math.PI - 0.4, f > 0 ? 0.4 : Math.PI + 1.2); ctx.stroke(); ctx.globalAlpha = 1; }
+      swordTrail(h, cam, y, f, p);
     }
   } else { const sy = bob + arm * 0.5; P(8, 7 + sy, 2, 2, skin); P(8, 9 + sy, 1, 1, '#8a5a00'); P(8, 1 + sy, 1, 7, blade); P(7, 8 + sy, 3, 1, '#8a5a00'); }
   if (h.shield) {
@@ -2179,12 +2219,13 @@ function drawHeart(x, y, fill) {
 }
 function drawHUD() {
   const h = G.hero;
-  for (let i = 0; i < h.maxHp / 2; i++) drawHeart(8 + i * 11, 8, clamp((h.hp - i * 2) / 2, 0, 1));
-  roundCoin(15, 27, 7, 7, '#ffcc33', '#e0a000', 1); text('× ' + h.coins, 26, 22, 11, '#ffcc33');
+  for (let i = 0; i < h.maxHp / 2; i++) drawHeart(8 + (i % 12) * 11, 8 + Math.floor(i / 12) * 10, clamp((h.hp - i * 2) / 2, 0, 1));
+  const hy = Math.floor((h.maxHp / 2 - 1) / 12) * 10; // extra rows of hearts push the coin counter down
+  roundCoin(15, 27 + hy, 7, 7, '#ffcc33', '#e0a000', 1); text('× ' + h.coins, 26, 22 + hy, 11, '#ffcc33');
   const gear = [h.shield ? `SHIELD ${h.shieldHp}/${SHIELD_MAX} (↓)` : '', h.ring ? 'RING' : '', h.cloaks ? `CLOAK×${h.cloaks} (C)` : ''].filter(Boolean).join('  ');
   if (gear) text(gear, W - 8, 28, 7, '#c8b0ff', 'right');
   if (WX.data && !WX.unreachable) { const [icon] = WX_LOOK(WX.data.code); text(`${icon} ${fmtT(WX.data.temp)}`, W - 8, gear ? 38 : 28, 7, '#dfe8ff', 'right'); } // small local temp while playing
-  if (h.cloak > 0) { text('INVISIBLE', 8, 38, 7, '#c8b0ff'); R(8, 48, 50, 3, '#000'); R(8, 48, 50 * h.cloak / 6, 3, '#b08aff'); }
+  if (h.cloak > 0) { text('INVISIBLE', 8, 38 + hy, 7, '#c8b0ff'); R(8, 48 + hy, 50, 3, '#000'); R(8, 48 + hy, 50 * h.cloak / 6, 3, '#b08aff'); }
   text(`STAGE ${G.stage}`, W - 8, 7, 8, '#fff', 'right');
   text(`${SW(h).n.toUpperCase()} · ${AR(h).n.toUpperCase()}`, W - 8, 18, 7, SW(h).glow || '#e8e0ff', 'right');
   if (G.boss) {
@@ -2255,7 +2296,7 @@ function draw() {
       else { R(x, s.y, 8, 8, '#000'); R(x + 1, s.y + 1, 6, 6, '#8d8577'); R(x + 2, s.y + 2, 2, 2, '#a9a291'); }
     }
     if (G.princess) drawPrincess(G.princess, cam);
-    drawHero(cam);
+    drawArmorGlow(cam); drawHero(cam);
   }
   for (const p of G.parts) {
     ctx.globalAlpha = Math.min(1, p.life * 2);
@@ -2355,6 +2396,8 @@ function collectLights(cam) {
   if (G.state !== 'title' && G.state !== 'heroes') {
     L.push({ x: h.x - cam + h.w / 2, y: h.y + h.h / 2, r: fx.dark > 0.3 ? 105 : 60, c: '255,226,180', a: 0.95, cut: true });
     if (SW(h).glow) L.push({ x: h.x - cam + h.w / 2 + h.face * 12, y: h.y + 12, r: 34, c: hexRgb(SW(h).glow), a: 0.8 });
+    if (h.atk > 0.05 && h.atk < 0.2) L.push({ x: h.x - cam + h.w / 2 + h.face * 40, y: h.y + 6, r: 26 + h.sword * 2, c: hexRgb(TRAIL_COL[SW(h).ab] || '#ffffff'), a: 0.35 }); // swing flash
+    if (h.armor) L.push({ x: h.x - cam + h.w / 2, y: h.y + h.h / 2, r: 24 + h.armor * 4, c: hexRgb(AR(h).helm), a: 0.15 + h.armor * 0.04 }); // armor light
     for (const e of G.enemies) { const x = e.x - cam + e.w / 2; if (!on(x) || e.hidden) continue;
       const c = { dragon: '255,110,40', eye: '90,255,232', lord: '200,74,255', reaper: '255,58,90', giant: e.spit > 0 ? '255,250,170' : null, sprite: '170,240,255', lich: e.pal ? hexRgb(e.pal[3]) : '120,255,180', cloud: e.spit > 0 ? '255,250,170' : null, imp: '255,120,40', ghost: '180,200,255', wyvern: e.kind === 4 ? hexRgb(e.pal[3]) : null, boss: e.kind >= 3 ? hexRgb(e.pal[4]) : null }[e.type];
       if (c) L.push({ x, y: e.y + e.h / 2, r: e.boss ? 80 : 34, c, a: 0.8 }); if (e.burn > 0) L.push({ x, y: e.y + e.h / 2, r: 30, c: '255,120,30', a: 0.7 }); if (e.frozen > 0) L.push({ x, y: e.y + e.h / 2, r: 26, c: '160,230,255', a: 0.5 }); }
