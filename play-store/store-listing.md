@@ -67,7 +67,7 @@ Play with on-screen touch controls or a keyboard.
 | Phone screenshots (upload 4–8) | `screenshots/01-title.png` … `08-world-map.png` | 1920 × 1080 |
 | 7" and 10" tablet screenshots | the same 8 files work | 1920 × 1080 |
 
-## Release notes for version 5.0 (max 500 characters)
+## Release notes for version 5.0.1 (max 500 characters)
 ```
 <en-US>
 First Google Play release!

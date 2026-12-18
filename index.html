@@ -30,14 +30,14 @@
   #nameOk{width:100%;padding:10px;background:var(--ok);color:#000;border:2px solid #000;font:inherit;font-weight:bold;cursor:pointer}
   #shop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,6,20,.72);padding:16px;box-sizing:border-box}
   #shop.open{display:flex}
-  .shopbox{background:var(--panel);border:4px solid var(--gold);box-shadow:0 0 0 4px #000,0 12px 40px rgba(0,0,0,.6);padding:16px 18px;width:min(880px,100%);max-height:100%;overflow:auto;box-sizing:border-box}
+  .shopbox{background:var(--panel);border:4px solid var(--gold);box-shadow:0 0 0 4px #000,0 12px 40px rgba(0,0,0,.6);padding:16px 18px;width:min(880px,100%);max-height:100%;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:column}
   .shopbox h2{margin:0 0 2px;color:var(--gold);letter-spacing:2px;font-size:20px}
   .shopbox .purse{margin:0 0 12px;color:var(--dim)}
   .shopbox .purse b{color:var(--gold)}
   .item{display:flex;gap:10px;align-items:center;background:var(--panel2);border:2px solid #000;padding:5px 10px;margin:0;cursor:pointer;width:100%;color:var(--ink);font:inherit;text-align:left}
   .item:hover:not(:disabled),.item:focus-visible{border-color:var(--gold);outline:none}
   .item:disabled{opacity:.45;cursor:default}
-  #items{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #items{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:1 1 auto;min-height:0;overflow-y:auto;align-content:start;-webkit-overflow-scrolling:touch;padding-bottom:2px}
   @media (max-width:700px){#items{grid-template-columns:1fr}}
   .item .k{background:#000;color:var(--gold);padding:2px 7px;font-weight:bold}
   .item canvas{width:44px;height:44px;flex:none;image-rendering:pixelated;border:2px solid #000;box-shadow:inset 0 0 0 1px rgba(255,204,51,.35)}
@@ -46,7 +46,7 @@
   .item .n{flex:1}
   .item .n small{display:block;color:var(--dim)}
   .item .c{color:var(--gold);font-weight:bold;white-space:nowrap}
-  #leave{margin-top:10px;width:100%;padding:10px;background:var(--accent);color:#fff;border:2px solid #000;font:inherit;font-weight:bold;cursor:pointer}
+  #leave{flex:none;margin-top:10px;width:100%;padding:10px;background:var(--accent);color:#fff;border:2px solid #000;font:inherit;font-weight:bold;cursor:pointer}
   #touch{position:absolute;left:0;right:0;bottom:0;display:none;justify-content:space-between;padding:12px 16px calc(12px + env(safe-area-inset-bottom));pointer-events:none}
   #touch .grp{display:flex;gap:10px;align-items:flex-end;pointer-events:auto}
   #touch button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;width:62px;height:62px;border-radius:50%;border:3px solid rgba(255,255,255,.5);background:rgba(20,12,40,.45);color:#fff;font:bold 20px monospace;touch-action:none}
@@ -1831,7 +1831,7 @@ function renderShop() {
     b.disabled = it.maxed || it.full || G.hero.coins < it.cost;
     b.innerHTML = `<span class="k">${i + 1}</span><span class="n">${it.name}<small>${it.desc}</small></span><span class="c">${it.maxed ? (it.label || 'MAX') : '◉ ' + it.cost}</span>`;
     b.insertBefore(itemIcon(...it.icon), b.children[1]);
-    b.addEventListener('click', () => buyItem(i));
+    b.addEventListener('click', () => { if (performance.now() - (G.shopAt || 0) > 600) buyItem(i); });
     itemsEl.appendChild(b);
   });
 }
@@ -1841,9 +1841,9 @@ function buyItem(i) {
   G.hero.coins -= it.cost; it.buy(); SFX.buy(); renderShop();
   PROG.buys = (PROG.buys || 0) + 1; saveProg(); if (PROG.buys >= 10) unlock('shopper'); if (G.hero.sword >= SWORDS.length - 1) unlock('dawn');
 }
-function openShop() { G.state = 'shop'; SFX.door(); for (const k in down) down[k] = false; renderShop(); shopEl.classList.add('open'); }
+function openShop() { G.shopAt = performance.now(); G.state = 'shop'; SFX.door(); for (const k in down) down[k] = false; renderShop(); shopEl.classList.add('open'); }
 function closeShop() { shopEl.classList.remove('open'); G.state = 'play'; SFX.door(); for (const k in down) down[k] = false; }
-document.getElementById('leave').addEventListener('click', closeShop);
+document.getElementById('leave').addEventListener('click', () => { if (performance.now() - (G.shopAt || 0) > 600) closeShop(); }); // ignore the tap that opened the shop
 
 // ---------- profile saved on this device: stars, badges, secrets, pets, quests, daily best ----------
 const PROG = Object.assign({ stars: {}, ach: {}, found: {}, pets: ['fox'], pet: 'fox', kills: 0, buys: 0, daily: null, quests: {} }, store.get('coinblade.prog', {}));
