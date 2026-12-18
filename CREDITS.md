@@ -38,6 +38,10 @@ Also CC0, from OpenGameArt.org (downloaded 2026-12-18). Long pieces were trimmed
 | Mid-boss fights | Swordfight | Kistol | https://opengameart.org/content/swordfight | CC0 |
 | End-boss fights | Epic Trial | Eldritch Grim | https://opengameart.org/content/epic-trial | CC0 |
 | Princess ending | Medieval: Rejoicing (loop) | RandomMind | https://opengameart.org/content/medieval-rejoicing | CC0 |
+| Coral Coast | Eyes of the Ocean | Tsorthan Grove | https://opengameart.org/content/eyes-of-the-ocean | CC0 |
+| Witchwood Bog | Eerie Forest | Frenchyboy | https://opengameart.org/content/eerie-forest | CC0 |
+| Emerald Jungle | Epic at the Jungle | Indieteur | https://opengameart.org/content/epic-at-the-jungle | CC0 |
+| Starfall Void | Cosmic Dust | outer123 | https://opengameart.org/content/cosmic-dust | CC0 |
 
 ## Weather
 The local temperature on the title screen comes from [Open-Meteo.com](https://open-meteo.com) (weather data CC BY 4.0).

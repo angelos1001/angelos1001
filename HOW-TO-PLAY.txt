@@ -46,6 +46,8 @@ TIPS
   - Shell Tortoises block your sword from the front: hit them from behind.
   - Watch for dust: a Sand Worm is about to burst out.
   - Your shield breaks after enough hits: buy a new one in the shop.
+  - Clearing a land adds half an (empty) heart and heals one heart. Your
+    health carries over to the next land, so watch it!
   - Each land's shop sells its own signature sword and armor, each with a
     special power (crescent waves, fire, frost, crystal shards, lightning,
     regrowing hearts, thorns, fireproofing, double jump, a second life...).
