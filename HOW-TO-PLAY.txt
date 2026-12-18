@@ -1,7 +1,7 @@
 MY LITTLE SWORD ADVENTURE
 =========================
 
-A retro sword platformer. Fight through 8 lands, beat each land's two
+A retro sword platformer. Fight through 12 lands over rolling hills, beat each land's two
 bosses, catch coins high in the air, buy better gear, and rescue
 the princess!
 
