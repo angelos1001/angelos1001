@@ -24,7 +24,7 @@ mkdir -p "$B/assets/icons"; cp index.html manifest.webmanifest CREDITS.md "$B/as
 echo "• resources + manifest"
 "$AAPT2" compile --dir "$A/res" -o "$B/res.zip"
 "$AAPT2" link --proto-format -o "$B/base.apk" -I "$AJ" --manifest "$A/AndroidManifest.xml" \
-  --min-sdk-version 24 --target-sdk-version 35 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+  --min-sdk-version 24 --target-sdk-version 36 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   -A "$B/assets" --auto-add-overlay "$B/res.zip"
 
 echo "• code"
