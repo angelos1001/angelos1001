@@ -1,6 +1,6 @@
 - 👋 Hi, I’m @angelos1001
 - 👀 I’m interested in .NET frameworks, C#, databases
-- 🌱 I’m currently learning JS, VueJS
+- 🌱 I like to learn anything about VueJS and all new and modern technologies
 - 😄 Pronouns: Mr
 - ⚡ Fun fact: 
 
