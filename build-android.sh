@@ -19,7 +19,7 @@ BT=$TOOLS/bundletool-all-$BT_VER.jar; AJ=$TOOLS/android-all-$AA_VER.jar; AAPT2=$
 command -v dalvik-exchange >/dev/null || apt-get install -y dalvik-exchange
 
 echo "• game assets"
-mkdir -p "$B/assets/icons"; cp index.html manifest.webmanifest CREDITS.md "$B/assets/"; cp icons/*.png "$B/assets/icons/"; cp -r music "$B/assets/"
+mkdir -p "$B/assets/icons"; cp index.html manifest.webmanifest CREDITS.md "$B/assets/"; cp icons/*.png "$B/assets/icons/"; cp -r music lib "$B/assets/"
 
 echo "• resources + manifest"
 "$AAPT2" compile --dir "$A/res" -o "$B/res.zip"

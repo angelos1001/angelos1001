@@ -28,9 +28,12 @@ CONTROLS
   Down (S)               hold up your shield
   Up (W)                 enter a SHOP door
   C                      cloak of invisibility
+  Shift / E              dash (once you own it; also a » button on touch screens)
+  Down + X in the air    ground pound (once you own it)
   P                      pause          M  music on/off
   N                      switch music: CC0 soundtrack / classic chiptune
                          (on touch screens: pause, then tap the screen)
+  V                      vibration on/off (phones; also a button on the pause screen)
   B                      battery saver on/off (also a button on the pause screen)
                          On phones it starts ON: lower resolution, fewer glow effects,
                          max 60 frames a second, so the phone stays cool. It also turns
@@ -70,3 +73,28 @@ TIPS
     special power (crescent waves, fire, frost, crystal shards, lightning,
     regrowing hearts, thorns, fireproofing, double jump, a second life...).
   - Press N to switch music: Mythic orchestral / Retro chiptune / Classic chip.
+  - Hero moves: each shop also offers one move to keep forever: Double Jump,
+    Dash, Wall Jump (jump while sliding down a wall) and Ground Pound.
+  - Elite monsters glow and wear a gem: they are tougher and pay 3x the coins.
+    Some carry a shield, some are fast, some split in two, some explode in fire.
+  - A Treasure Goblin may run past with a sack of gold. Chase it: it drops coins
+    as it runs and pays a big bag if you catch it before it escapes!
+  - Title screen 4 = Monster Book: every monster you beat gets a page with a fact.
+  - Pets grow up: after helping in 3 boss fights they evolve, and again after 8.
+    Grown pets heal and hit harder.
+  - Winter Festival (10 December to 6 January): snow, Santa hats and 3 presents
+    hidden in every land.
+
+PLAY WITH A FRIEND (two phones, at the same time)
+-------------------------------------------------
+  1. Both phones need the internet (the same Wi-Fi works best).
+  2. Phone 1: title screen > [5] PLAY WITH A FRIEND > HOST A GAME. A 4-letter
+     code appears.
+  3. Phone 2: [5] PLAY WITH A FRIEND > JOIN A GAME, type the code, tap JOIN.
+     Phone 2 can tap CHANGE HERO while waiting.
+  4. Phone 1 taps START ADVENTURE and picks the land as usual.
+  Both heroes play in the same land. Coins go to one shared purse, and gear that
+  phone 1 buys in the shop is used by both heroes. If a hero runs out of hearts,
+  they are down for a few seconds and come back next to their friend; the game
+  is only over if both heroes are down at the same time.
+  The phones connect directly to each other (PeerJS, see CREDITS.md).

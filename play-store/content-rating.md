@@ -6,7 +6,7 @@ Play Console → Policy and programs → App content.
 - Category: **Game**
 - Violence: **Yes** — fantasy/cartoon violence. The hero hits monsters and bosses with a sword. Characters are cartoon pixel creatures; no blood, no gore, no realistic humans are hurt, nothing dies in a gory way.
 - Blood: No · Sexual content: No · Bad language: No · Drugs/alcohol/tobacco: No · Gambling or simulated gambling: No (coins are earned in play and cannot be bought) · Fear/horror: No (spooky lands are cartoonish).
-- Users can interact or exchange content: **No** (sharing a picture through the Android share sheet is not in-app communication).
+- Users can interact or exchange content: **Yes** — two players can play together online (PLAY WITH A FRIEND). There is no chat, no text, no voice and no profiles: players only see each other's hero moving in the game, and they join by sharing a 4-letter code in person. (Sharing a picture through the Android share sheet is not in-app communication.) If the form asks, say that interaction is limited to gameplay with no communication features.
 - Shares user location with other users: **No**.
 - Digital purchases: **No**.
 

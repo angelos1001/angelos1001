@@ -116,6 +116,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void vibrate(String pattern) { // "30" or "30,40,60": buzz, pause, buzz ... (milliseconds)
+            try {
+                android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                String[] parts = pattern.split(",");
+                long[] p = new long[parts.length + 1];
+                p[0] = 0;
+                for (int i = 0; i < parts.length; i++) p[i + 1] = Math.max(0, Math.min(1000, Long.parseLong(parts[i].trim())));
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(android.os.VibrationEffect.createWaveform(p, -1));
+                else v.vibrate(p, -1);
+            } catch (Exception e) { }
+        }
+
+        @JavascriptInterface
         public void exitApp() { // the game's Quit button
             runOnUiThread(new Runnable() { @Override public void run() { finishAndRemoveTask(); } });
         }

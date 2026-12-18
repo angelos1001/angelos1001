@@ -43,6 +43,11 @@ Also CC0, from OpenGameArt.org (downloaded 2026-12-18). Long pieces were trimmed
 | Emerald Jungle | Epic at the Jungle | Indieteur | https://opengameart.org/content/epic-at-the-jungle | CC0 |
 | Starfall Void | Cosmic Dust | outer123 | https://opengameart.org/content/cosmic-dust | CC0 |
 
+## Play with a friend
+Two-phone play uses [PeerJS](https://peerjs.com) 1.5.4 (MIT License, Copyright (c) 2015 Michelle Bu and Eric Zhang),
+included as `lib/peerjs.min.js`. The free PeerJS cloud server is only used to introduce the two phones to each other;
+the game itself then runs over a direct, encrypted WebRTC connection between the phones.
+
 ## Weather
 The local temperature on the title screen comes from [Open-Meteo.com](https://open-meteo.com) (weather data CC BY 4.0).
 It is only requested after you tap the weather chip; your location or city is sent to Open-Meteo for that.

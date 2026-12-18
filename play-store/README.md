@@ -10,7 +10,7 @@ Everything Google asks for is in this folder:
 | `privacy-policy.html` | Privacy policy page (needs a public web address, see step 4) |
 | `icon-512.png`, `feature-graphic.png`, `screenshots/` | Store graphics |
 
-The upload file is **`dist/my-little-sword-adventure.aab`** (Android App Bundle), built with `VERSION_CODE=28 VERSION_NAME=5.0.4 ./build-android.sh`. It targets Android 16 (API 36), which Google requires for new apps and updates from 31 August 2026.
+The upload file is **`dist/my-little-sword-adventure.aab`** (Android App Bundle), built with `VERSION_CODE=29 VERSION_NAME=5.1 ./build-android.sh`. It targets Android 16 (API 36), which Google requires for new apps and updates from 31 August 2026.
 
 ## 1. Developer account
 - Sign up at play.google.com/console (one-time US$25 fee, identity check).
@@ -44,7 +44,7 @@ Use `data-safety.md` and `content-rating.md`: privacy policy, ads (none), app ac
 - Upload the `.aab`, paste release notes from `store-listing.md`, choose countries, and send for review (usually a few days for a new app).
 
 ## 8. Updates later
-- Increase `VERSION_CODE` by at least 1 every time (29, 30, 31 …) and set `VERSION_NAME`.
+- Increase `VERSION_CODE` by at least 1 every time (30, 31, 32 …) and set `VERSION_NAME`.
 - Build with the same keystore, upload to the same track.
 
 ## Sources

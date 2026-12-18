@@ -37,22 +37,31 @@ My Little Sword Adventure is a side-scrolling action platformer inspired by clas
 • Break cracked rocks to find secret vaults full of treasure
 • Talk to villagers and solve their side quests
 
+🤝 PLAY WITH A FRIEND
+• Two phones, two heroes, one adventure: host a game and share the 4-letter code
+• Shared coins and gear; help your friend back up if they go down
+
+⚡ NEW MOVES AND MONSTERS
+• Learn the dash, double jump, wall jump and ground pound
+• Elite monsters, a sneaky treasure goblin and a monster book to fill
+• Pets grow up as they help you
+
 🏆 ALWAYS SOMETHING TO DO
-• 22 badges to unlock
+• 27 badges to unlock
 • A new daily challenge level every day
 • High score table and a world map of your journey
 • Share a picture card of your best runs
 
 🎵 Retro chiptune and free-licensed music for every land.
 
-No ads. No in-app purchases. No account needed. Plays offline.
+No ads. No in-app purchases. No account needed. Plays offline (playing with a friend needs the internet).
 Play with on-screen touch controls or a keyboard.
 ```
 
 ## Category and tags
 - App or game: **Game**
 - Category: **Action** (alternative: Adventure)
-- Tags (pick up to 5): Platformer, Arcade, Pixel art, Action-adventure, Offline
+- Tags (pick up to 5): Platformer, Arcade, Pixel art, Action-adventure, Multiplayer
 
 ## Contact details
 - Email: **your public support email** (required — this is shown on Google Play)
@@ -67,15 +76,15 @@ Play with on-screen touch controls or a keyboard.
 | Phone screenshots (upload 4–8) | `screenshots/01-title.png` … `08-world-map.png` | 1920 × 1080 |
 | 7" and 10" tablet screenshots | the same 8 files work | 1920 × 1080 |
 
-## Release notes for version 5.0.4 (max 500 characters)
+## Release notes for version 5.1 (max 500 characters)
 ```
 <en-US>
-First Google Play release!
-• 12 lands and 12 bosses with dramatic entrances
-• Combos, power finisher, shield and cloak
-• 6 collectable pets that help you fight
-• Villages, side quests and secret vaults
-• 22 badges, daily challenge and world map
-• Share card for your best runs
+• NEW: play with a friend on two phones!
+• Learn the dash, double jump, wall jump and ground pound
+• Elite monsters and a sneaky treasure goblin
+• Monster book with 42 pages to fill
+• Pets grow up as they help you
+• Winter festival: snow, Santa hats and presents
+• Phone vibration (turn it off on the pause screen)
 </en-US>
 ```
