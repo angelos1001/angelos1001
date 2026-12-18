@@ -135,7 +135,7 @@ function fitCanvas() {
   if (nw !== W) { W = nw; if (typeof buildFx === 'function') buildFx(); }
   const cssW = Math.min(vw, vh * W / 272), cssH = cssW * 272 / W;
   cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
-  const k = Math.max(2, Math.min(G && G.lowRes ? 2 : 4, Math.floor(cssW * dpr / W)));
+  const k = Math.max(2, Math.min(G && (G.lowRes || G.eco) ? 2 : 4, Math.floor(cssW * dpr / W))); // battery saver: 4x fewer pixels to draw
   if (k !== SCALE || cv.width !== W * k || cv.height !== 272 * k) { SCALE = k; cv.width = W * k; cv.height = 272 * k; }
 }
 addEventListener('resize', () => fitCanvas());
@@ -585,9 +585,10 @@ function devShow() {
   const A = window.SwordAndroid; if (!A || !A.deviceTemps) return;
   let d; try { d = JSON.parse(A.deviceTemps()); } catch (e) { return; }
   devChip.hidden = d.battery == null; if (d.battery != null) devChip.textContent = `🔋 ${fmtT(d.battery)}`;
+  if (d.battery >= 40 && !G.eco && !G.ecoAuto) { G.ecoAuto = true; setEco(true, 'PHONE IS WARM - BATTERY SAVER'); }
   devChip.title = 'Phone battery temperature';
 }
-devShow(); setInterval(() => { if (G.state === 'title') devShow(); }, 4000);
+devShow(); setInterval(() => { if (G.state === 'title' || G.state === 'play') devShow(); }, 4000);
 const titleWeather = () => { const c = WX.data && WX.data.code; return c == null ? null : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95 ? 'rain' : null; };
 function syncButtons() {
   scoresBtn.style.display = G.state === 'title' || G.state === 'scores' ? '' : 'none';
@@ -664,6 +665,7 @@ addEventListener('keydown', e => {
   if (quitBox.classList.contains('open')) { if (e.code === 'Escape') closeQuit(false); if (e.code === 'Enter') closeQuit(true); e.preventDefault(); return; }
   if (e.code === 'KeyQ' && !e.repeat) { askQuit(); return; }
   if (e.code === 'KeyN' && !e.repeat) { Tracks.toggleStyle(); return; }
+  if (e.code === 'KeyB' && !e.repeat) { setEco(!G.eco); return; }
   if (e.code === 'KeyF' && !e.repeat && G.state !== 'shop') { toggleFS(); return; }
   if (G.state === 'shop') {
     const m = /^Digit([1-8])$/.exec(e.code);
@@ -835,6 +837,9 @@ function genLevel(n, seed = 0) {
 
 // ---------- state ----------
 const G = { state: 'title', stage: 1, lvl: null, hero: null, enemies: [], coins: [], parts: [], shots: [],  waves: [], cam: 0, msg: '', msgT: 0, bossOn: false, boss: null, clearT: 0, total: 0, shake: 0, t: 0, best: store.get('coinblade.best', 0), deadT: 0, toasts: [], btns: [], combo: 0, comboT: 0, meter: 0, intro: null, pet: null, daily: null };
+// battery saver (on by default on phones): lower resolution and fewer glow effects so the phone stays cool
+G.eco = store.get('coinblade.eco', matchMedia('(pointer:coarse)').matches);
+function setEco(on, why) { G.eco = on; store.set('coinblade.eco', on); fitCanvas(); banner((why || 'BATTERY SAVER') + (on ? ': ON' : ': OFF'), 2); }
 const tileAt = (tx, ty) => (tx < 0 || tx >= G.lvl.L || ty < 0 || ty >= ROWS) ? 0 : G.lvl.tiles[ty * G.lvl.L + tx];
 const solid = (tx, ty) => { if (tx < 0 || tx >= G.lvl.L) return true; const t = tileAt(tx, ty); return t === 1 || t === 2 || t === 3 || t === 4 || t === 6 || t === 9; };
 
@@ -3159,7 +3164,7 @@ function draw() {
   }
   drawHUD(); drawIntro();
   if (G.state === 'talk') drawTalk();
-  if (G.state === 'pause') overlay('PAUSED', [['Press P or the ▶ button to resume'], [`Music: ${STYLE_NAMES[Tracks.style]}  (press N or tap here to switch)`, '#c8b0ff', 8]]);
+  if (G.state === 'pause') { overlay('PAUSED', [['Press P or the ▶ button to resume'], [`Music: ${STYLE_NAMES[Tracks.style]}  (press N or tap here to switch)`, '#c8b0ff', 8]]); btn(W / 2 - 80, 150, 160, 20, `[B] BATTERY SAVER: ${G.eco ? 'ON' : 'OFF'}`, () => setEco(!G.eco), G.eco ? '#7dffa0' : '#ffcc33'); }
   if (G.state === 'ending') {
     const t = G.deadT;
     R(0, 36, W, 104, 'rgba(10,6,24,.55)');
@@ -3256,7 +3261,7 @@ function drawLighting(th) {
   }
   ctx.globalCompositeOperation = 'lighter'; // coloured glow (bloom)
   for (const l of L) { if (l.cut && fx.dark < 0.3) continue; const r = l.r * 0.8, g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, r); g.addColorStop(0, `rgba(${l.c},${(l.a * fx.glow).toFixed(3)})`); g.addColorStop(1, `rgba(${l.c},0)`); ctx.fillStyle = g; ctx.fillRect(l.x - r, l.y - r, r * 2, r * 2); }
-  if (fx.rays) for (let i = 0; i < 4; i++) { // god rays
+  if (fx.rays && !G.eco) for (let i = 0; i < 4; i++) { // god rays
     const x = 60 + i * 120 + Math.sin(G.t * 0.25 + i * 2) * 20 - (G.cam * 0.05) % 120, g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, `rgba(${fx.rays},0.09)`); g.addColorStop(1, `rgba(${fx.rays},0)`); ctx.fillStyle = g;
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 26 + i * 4, 0); ctx.lineTo(x - 50 + i * 6, H); ctx.lineTo(x - 110, H); ctx.fill();
@@ -3272,13 +3277,14 @@ function drawFog(th, cam) {
   ctx.globalAlpha = 1;
 }
 function postFX(th) {
-  if (!G.lowFx) { ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = th.fx.tint; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
+  if (!G.lowFx && !G.eco) { ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = th.fx.tint; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
   ctx.drawImage(VC, 0, 0);
 }
 // ---------- loop ----------
 G.lvl = genLevel(1); G.hero = newHero(); fitCanvas();
 let last = performance.now();
 function frame(now) {
+  if (now - last < 15) { requestAnimationFrame(frame); return; } // never more than 60 frames a second, even on 90/120 Hz screens
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
   G.fxDt = dt; if (G.flash > 0) G.flash -= dt * 2.5; if (G.lightning > 0) G.lightning -= dt * 1.2;
   // drop the heaviest effect (colour grading) on slow devices

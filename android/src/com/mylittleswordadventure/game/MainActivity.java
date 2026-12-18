@@ -32,6 +32,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // the game runs at 60 fps: ask 90/120 Hz screens to drop to 60 Hz so the phone stays cooler
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.preferredRefreshRate = 60f;
+        getWindow().setAttributes(lp);
         web = new WebView(this);
         web.setBackgroundColor(0xFF120D1F);
         WebSettings s = web.getSettings();

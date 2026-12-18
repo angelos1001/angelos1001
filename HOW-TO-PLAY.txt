@@ -31,6 +31,10 @@ CONTROLS
   P                      pause          M  music on/off
   N                      switch music: CC0 soundtrack / classic chiptune
                          (on touch screens: pause, then tap the screen)
+  B                      battery saver on/off (also a button on the pause screen)
+                         On phones it starts ON: lower resolution, fewer glow effects,
+                         max 60 frames a second, so the phone stays cool. It also turns
+                         on by itself in the app if the battery gets warm (40 °C).
   F                      fullscreen     H  high scores (title screen)
   Q / door button        quit to the title (in the Android app, also exits the game)
 On touch screens, on-screen buttons appear.
