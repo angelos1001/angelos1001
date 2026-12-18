@@ -244,6 +244,10 @@ const SFX = {
   door: () => { voice({ f: 210, f2: 420, dur: 0.16, vol: 0.06, type: 'triangle' }); hiss({ dur: 0.12, vol: 0.03, f: 900, q: 3 }); },
   boss: () => { voice({ f: 95, f2: 55, dur: 1.2, vol: 0.09, type: 'sawtooth', vib: 0.05 }); voice({ f: 142, f2: 80, dur: 1.1, vol: 0.05, duty: 0.125, vib: 0.06 }); hiss({ dur: 1.1, vol: 0.12, type: 'lowpass', f: 700, f2: 200, a: 0.08 }); duckMusic(0.6, 1); haptic(220); },
   clear: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { voice({ f, dur: 0.16, vol: 0.05, duty: 0.25, delay: i * 0.12 }); voice({ f: f * 0.75, dur: 0.14, vol: 0.025, duty: 0.5, delay: i * 0.12 }); }),
+  fanfare: () => [[523, 0], [659, 0.12], [784, 0.24], [1047, 0.4], [784, 0.62], [1047, 0.74], [1319, 0.9]].forEach(([f, d], i) => { voice({ f, dur: i === 6 ? 0.7 : 0.15, vol: 0.05, duty: 0.25, delay: d, vib: i === 6 ? 0.012 : 0 }); voice({ f: f / 2, dur: 0.2, vol: 0.03, type: 'triangle', delay: d }); }),
+  pop: () => { hiss({ dur: 0.55, vol: 0.05, f: 1400 * vary(0.25), f2: 300, q: 0.6 }); voice({ f: 170, f2: 55, dur: 0.2, vol: 0.05 }); },
+  star: n => { voice({ f: 880 * Math.pow(1.26, n), f2: 1760 * Math.pow(1.26, n), dur: 0.13, vol: 0.05, duty: 0.25 }); voice({ f: 1760 * Math.pow(1.26, n), dur: 0.2, vol: 0.02, type: 'triangle', delay: 0.08 }); },
+  tick: () => voice({ f: 1568, dur: 0.03, vol: 0.018, duty: 0.25 }),
   over: () => [392, 330, 262, 196].forEach((f, i) => voice({ f, f2: f * 0.97, dur: 0.34, vol: 0.07, type: 'triangle', delay: i * 0.25, vib: 0.01 })),
   heart: () => { voice({ f: 72, dur: 0.11, vol: 0.13 }); voice({ f: 62, dur: 0.12, vol: 0.1, delay: 0.17 }); },
   thunder: () => { hiss({ dur: 0.08, vol: 0.12, type: 'highpass', f: 3000 }); hiss({ dur: 1.4, vol: 0.14, type: 'lowpass', f: 400, f2: 90, a: 0.02, delay: 0.03 }); voice({ f: 60, f2: 35, dur: 0.6, vol: 0.12 }); duckMusic(0.35, 0.4); haptic(60); },
@@ -700,33 +704,44 @@ function genLevel(n) {
   const pick = () => { const tot = Object.values(MIX).reduce((a, b) => a + b, 0); let r = R() * tot; for (const k in MIX) { r -= MIX[k]; if (r < 0) return k; } return 'slime'; };
   let h = 13, x = 0;
   for (; x < 12; x++) col(x, h);
+  let lastGap = false;
+  const ramp = (to, force) => { // grassy slopes between heights (a sheer step only after a gap)
+    if (!(x > 0 && tiles[h * L + x - 1] === 1 && !tiles[(h - 1) * L + x - 1])) { h = force || Math.abs(to - h) <= 1 ? to : h + Math.sign(to - h); return; } // after a pit: at most a 1-tile step
+    while (h !== to) { if (to < h) { col(x, h); set(x, h - 1, 7); h--; } else { col(x, h + 1); set(x, h, 8); h++; } x++; }
+  };
   let nextShop = 28 + Math.floor(R() * 8);
-  while (x < arenaX - 2) {
-    if (!midX && x >= Math.floor(arenaX / 2)) { // flat arena for the mid-stage wyvern fight
-      for (let i = 0; i < MID; i++) col(x + i, 13);
+  while (x < arenaX - 8) {
+    if (!midX && x >= Math.floor(arenaX / 2)) { // flat arena for the mid-stage boss fight
+      ramp(13, true); for (let i = 0; i < MID; i++) col(x + i, 13);
       midX = x; x += MID; h = 13; nextShop = Math.max(nextShop, x + 6); continue;
     }
-    if (x >= nextShop) {
+    if (x >= nextShop && x < arenaX - 24) {
       for (let i = 0; i < 9; i++) col(x + i, h);
       doors.push({ x: (x + 3) * T, y: (h - 3) * T, w: 48, h: 48 });
       x += 9; nextShop = x + 50 + Math.floor(R() * 20); continue;
     }
-    if (x > 16 && R() < TH.gaps) {
+    if (x > 16 && !lastGap && R() < TH.gaps) {
+      lastGap = true;
       const g = 2 + Math.floor(R() * (n > 1 ? 2.2 : 1.6));
       for (let i = 0; i < g; i++) fixedCoins.push({ x: (x + i) * T + 1, y: (h - 3 - (i === 0 || i === g - 1 ? 0 : 1)) * T });
       x += g; continue;
     }
+    lastGap = false;
     const len = 5 + Math.floor(R() * 8);
-    h = clamp(h + Math.floor(R() * 3) - 1, 10, 14);
+    ramp(R() < 0.25 ? h : clamp(h + Math.floor(R() * 5) - 2, 9, 14)); // rolling hills
     const s = x;
-    for (let i = 0; i < len && x < arenaX - 2; i++, x++) col(x, h);
+    for (let i = 0; i < len && x < arenaX - 8; i++, x++) col(x, h);
     const segLen = x - s;
     for (let k = s; k < x; k++) { // scenery: flowers, cacti & bones, torches, lava vents
       const r = RD(), gx = k * T + 4 + Math.floor(RD() * 8), gy = h * T;
       const dk = TH.decor;
       if (dk === 'flower' && r < 0.35) decor.push({ k: 'flower', x: gx, y: gy, c: ['#ff6a9a', '#ffe27a', '#ffffff', '#b08aff'][Math.floor(RD() * 4)] });
       else if (dk === 'desert' && r < 0.08) decor.push({ k: RD() < 0.6 ? 'cactus' : 'bones', x: gx, y: gy });
-      else if (dk === 'torch' && r < 0.09) decor.push({ k: 'torch', x: gx, y: gy, c: n >= 8 ? 'magenta' : '' });
+      else if (dk === 'torch' && r < 0.09) decor.push({ k: 'torch', x: gx, y: gy, c: TH.orb === 'bloodmoon' ? 'magenta' : '' });
+      else if (dk === 'shell' && r < 0.12) decor.push({ k: RD() < 0.4 ? 'palm' : 'shell', x: gx, y: gy });
+      else if (dk === 'reeds' && r < 0.2) decor.push({ k: RD() < 0.7 ? 'reed' : 'mushroom', x: gx, y: gy });
+      else if (dk === 'fern' && r < 0.22) decor.push({ k: RD() < 0.85 ? 'fern' : 'idol', x: gx, y: gy });
+      else if (dk === 'starrock' && r < 0.1) decor.push({ k: 'starrock', x: gx, y: gy, c: ['#ffe27a', '#a88aff', '#7af0ff'][Math.floor(RD() * 3)] });
       else if (dk === 'vent' && r < 0.07) decor.push({ k: 'vent', x: gx, y: gy });
       else if (dk === 'ice' && r < 0.1) decor.push({ k: RD() < 0.5 ? 'pine' : 'snowrock', x: gx, y: gy });
       else if (dk === 'crystal' && r < 0.12) decor.push({ k: 'crystal', x: gx, y: gy, c: ['#5affe8', '#c86aff', '#ff6ad8'][Math.floor(RD() * 3)] });
@@ -748,7 +763,7 @@ function genLevel(n) {
       }
     }
   }
-  for (; x < L; x++) col(x, 13);
+  ramp(13, true); for (; x < L; x++) col(x, 13);
   for (let y = 0; y < ROWS; y++) set(L - 1, y, 6);
   return { n, L, arenaX, midX, tiles, ents, doors, fixedCoins, decor, theme: TH };
 }
@@ -819,7 +834,7 @@ function startStage(n, fresh) {
   G.enemies = G.lvl.ents.map(d => mkEnemy(d.type, d.tx, d.gy));
   G.coins = G.lvl.fixedCoins.map(c => ({ x: c.x, y: c.y, w: 15, h: 15, v: 1, fixed: true, vx: 0, vy: 0 }));
   if (G.hero) G.hero.revived = false;
-  G.parts = []; G.shots = []; G.waves = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0; G.midDone = false; G.arenaX = 0;
+  G.parts = []; G.shots = []; G.waves = []; G.cam = 0; G.bossOn = false; G.boss = null; G.clearT = 0; G.midDone = false; G.arenaX = 0; G.cele = null; G.stg = { t: 0, coins0: G.total, hits: 0, kills: 0 };
   G.princess = n >= THEMES.length ? { x: (G.lvl.L - 4) * T, y: 13 * T - 16 * HS, w: 10 * HS, h: 16 * HS, free: false, lift: 0 } : null;
   banner(`STAGE ${n}: ${G.lvl.theme.name}`, 3);
   G.state = 'play';
@@ -832,19 +847,75 @@ function newGame(start = 1) {
     h.hearts = Math.min(3, Math.floor(k / 2)); h.maxHp = 6 + h.hearts * 2; h.hp = h.maxHp; h.coins = 80 * k;
   }
 }
+// ---------- stage clear celebration: fireworks, confetti, a victory dance, a tally and up to 3 stars ----------
+function celebrate() {
+  const st = G.stg || { t: 0, coins0: G.total, hits: 0, kills: 0 }, par = G.lvl.L * T / 70;
+  const fast = st.t < par, stars = 1 + (st.hits <= 2 ? 1 : 0) + (st.hits === 0 || fast ? 1 : 0);
+  const bonus = Math.round(((st.hits === 0 ? 40 : 0) + (fast ? 25 : 0) + stars * 10) * (1 + G.stage * 0.25));
+  G.cele = { t: 0, coins: G.total - st.coins0, kills: st.kills, time: st.t, hits: st.hits, fast, stars, bonus, shown: 0, fw: 0.15, hop: 0.4, tk: 0, paid: false };
+  G.clearT = 6.5; SFX.fanfare(); G.shake = 0.3;
+}
+function firework(x, y) {
+  const col = ['#ff5a5a', '#ffe27a', '#5affa8', '#7ab8ff', '#ff8aff', '#ffb04a'][Math.floor(Math.random() * 6)], n = 26 + Math.floor(Math.random() * 10);
+  for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, sp = 60 + Math.random() * 55; G.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20, life: 0.8 + Math.random() * 0.5, c: k % 4 ? col : '#ffffff', sz: 2 }); }
+  G.parts.push({ ring: true, x, y, r: 2, vr: 140, life: 0.3, c: col }); at(x, SFX.pop);
+}
+function updCelebration(dt) {
+  const c = G.cele; if (!c) return; c.t += dt; const h = G.hero;
+  if ((c.fw -= dt) <= 0 && G.clearT > 1) { c.fw = 0.3 + Math.random() * 0.35; firework(G.cam + 40 + Math.random() * (W - 80), 24 + Math.random() * 70); }
+  if (Math.random() < 0.7) G.parts.push({ conf: true, x: G.cam + Math.random() * W, y: -4, vx: 0, vy: 30 + Math.random() * 30, life: 4, c: ['#ff5a5a', '#ffe27a', '#5affa8', '#7ab8ff', '#ff8aff'][Math.floor(Math.random() * 5)], sz: 2 + Math.floor(Math.random() * 2), ph: Math.random() * 6 });
+  if (h.ground && (c.hop -= dt) <= 0) { c.hop = 0.75; h.vy = -230; h.sx = 0.8; h.sy = 1.25; h.face = -h.face; } // victory hops, turning to the crowd
+  if (c.t > 0.4 && c.t < 1.3 && (c.tk -= dt) <= 0) { c.tk = 0.06; SFX.tick(); }
+  if (c.t > 1.6 + c.shown * 0.35 && c.shown < c.stars) { SFX.star(c.shown); c.shown++; }
+  if (c.t > 2.7 && !c.paid) { c.paid = true; h.coins += c.bonus; G.total += c.bonus; SFX.big(); floatText(h.x + h.w / 2, h.y - 10, '+' + c.bonus, '#ffe27a', 10); }
+}
+function drawStar(cx, cy, r, fill, edge) {
+  ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.45 : r; ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 1.5; ctx.stroke();
+}
+function drawCelebration() {
+  const c = G.cele; if (!c || G.clearT <= 0) return; const t = c.t;
+  ctx.globalAlpha = Math.min(1, t * 3, G.clearT * 1.5);
+  const ttl = 'STAGE CLEAR!', cw = 13, x0 = W / 2 - ttl.length * cw / 2 + cw / 2;
+  for (let i = 0; i < ttl.length; i++) { const drop = Math.max(0, 1 - (t * 4 - i * 0.18)) * 40, y = 40 + Math.sin(t * 6 + i * 0.6) * 3 - drop; text(ttl[i], x0 + i * cw, y, 22, ['#ffcc33', '#ff8a5a', '#ffe27a', '#7cff6b'][(i + Math.floor(t * 6)) % 4], 'center'); }
+  const px = W / 2 - 112, py = 74;
+  R(px, py, 224, 100, 'rgba(12,8,32,.78)'); R(px, py, 224, 2, '#ffcc33'); R(px, py + 98, 224, 2, '#ffcc33'); R(px, py, 2, 100, '#ffcc33'); R(px + 222, py, 2, 100, '#ffcc33');
+  const row = (k, at, label, val, col) => { if (t < at) return; const a = Math.min(1, (t - at) * 5); ctx.globalAlpha = Math.min(a, G.clearT * 1.5); text(label, px + 14, py + 10 + k * 14, 9, '#d8d0ff'); text(val, px + 210, py + 10 + k * 14, 9, col, 'right'); ctx.globalAlpha = Math.min(1, G.clearT * 1.5); };
+  row(0, 0.4, 'Coins collected', '' + Math.floor(c.coins * clamp((t - 0.4) / 0.8, 0, 1)), '#ffe27a');
+  row(1, 0.7, 'Foes defeated', '' + c.kills, '#ff9a8a');
+  row(2, 1.0, 'Time', `${Math.floor(c.time / 60)}:${String(Math.floor(c.time % 60)).padStart(2, '0')}${c.fast ? '  FAST!' : ''}`, c.fast ? '#7cff6b' : '#ffffff');
+  row(3, 1.3, 'Hits taken', c.hits === 0 ? '0  FLAWLESS!' : '' + c.hits, c.hits === 0 ? '#7cff6b' : '#ffffff');
+  for (let k = 0; k < 3; k++) { const on = k < c.shown, at = 1.6 + k * 0.35, pop = on ? 1 + Math.max(0, 0.5 - (t - at) * 3) : 1; drawStar(W / 2 - 34 + k * 34, py + 72 + (k === 1 ? -3 : 0), 10 * pop, on ? '#ffd84a' : 'rgba(60,50,90,.9)', on ? '#fff3a8' : '#5a4a8a'); }
+  if (t > 2.7) { const pul = 1 + Math.sin(t * 10) * 0.06; text(`BONUS +${c.bonus}`, W / 2, py + 108, Math.round(12 * pul), '#ffe27a', 'center'); }
+  ctx.globalAlpha = 1;
+}
 function banner(m, t = 2.5) { G.msg = m; G.msgT = t; }
 
 // ---------- physics ----------
+const isSlope = t => t === 7 || t === 8; // 7 rises to the right ( / ), 8 falls to the right ( \ )
+function slopeSurf(px, foot) { // height of a slope's surface under point px, if a slope is near the feet
+  const tx = Math.floor(px / T); if (tx < 0 || tx >= G.lvl.L) return null;
+  for (let ty = Math.floor((foot - 14) / T); ty <= Math.floor((foot + 10) / T); ty++) { const t = tileAt(tx, ty); if (isSlope(t)) { const lx = px - tx * T; return ty * T + (t === 7 ? T - lx : lx); } }
+  return null;
+}
+const footing = (tx, ty) => solid(tx, ty) || solid(tx, ty + 1) || isSlope(tileAt(tx, ty)) || isSlope(tileAt(tx, ty + 1));
 function move(e, dt) {
-  e.hitWall = false;
+  e.hitWall = false; const wasG = e.ground;
   e.x += e.vx * dt;
   const t0 = Math.floor(e.y / T), t1 = Math.floor((e.y + e.h - 0.01) / T);
-  if (e.vx > 0) { const tx = Math.floor((e.x + e.w) / T); for (let ty = t0; ty <= t1; ty++) if (solid(tx, ty)) { e.x = tx * T - e.w - 0.01; e.vx = 0; e.hitWall = true; break; } }
-  else if (e.vx < 0) { const tx = Math.floor(e.x / T); for (let ty = t0; ty <= t1; ty++) if (solid(tx, ty)) { e.x = (tx + 1) * T; e.vx = 0; e.hitWall = true; break; } }
+  const up = (tx, ty, d) => ty === t1 && !e.fly && tileAt(tx - d, ty) === (d > 0 ? 7 : 8); // walking up a slope onto the next tile
+  if (e.vx > 0) { const tx = Math.floor((e.x + e.w) / T); for (let ty = t0; ty <= t1; ty++) if (solid(tx, ty) && !up(tx, ty, 1)) { e.x = tx * T - e.w - 0.01; e.vx = 0; e.hitWall = true; break; } }
+  else if (e.vx < 0) { const tx = Math.floor(e.x / T); for (let ty = t0; ty <= t1; ty++) if (solid(tx, ty) && !up(tx, ty, -1)) { e.x = (tx + 1) * T; e.vx = 0; e.hitWall = true; break; } }
   e.ground = false;
+  const pf = e.y + e.h;
   e.y += e.vy * dt;
   const l0 = Math.floor(e.x / T), l1 = Math.floor((e.x + e.w - 0.01) / T);
-  if (e.vy > 0) { const ty = Math.floor((e.y + e.h) / T); for (let tx = l0; tx <= l1; tx++) if (solid(tx, ty)) { e.y = ty * T - e.h; e.vy = 0; e.ground = true; break; } }
+  const sy = !e.fly && e.vy >= 0 ? slopeSurf(e.x + e.w / 2, e.y + e.h) : null;
+  if (sy !== null) { // standing on a slope: follow its surface, snapping down while walking downhill
+    let land = sy; const foot = e.y + e.h, ty = Math.floor(foot / T);
+    for (let tx = l0; tx <= l1; tx++) if (solid(tx, ty) && pf <= ty * T + 0.5) land = Math.min(land, ty * T);
+    if (foot >= land - (wasG && land === sy ? 8 : 0)) { e.y = land - e.h; e.vy = 0; e.ground = true; }
+  } else if (e.vy > 0) { const ty = Math.floor((e.y + e.h) / T); for (let tx = l0; tx <= l1; tx++) if (solid(tx, ty)) { e.y = ty * T - e.h; e.vy = 0; e.ground = true; break; } }
   else if (e.vy < 0) {
     const ty = Math.floor(e.y / T);
     for (let tx = l0; tx <= l1; tx++) if (solid(tx, ty)) {
@@ -939,6 +1010,7 @@ function hurtHero(d, srcX, force, kind, src) {
     if (h.blockCd <= 0) { shieldHit(Math.max(1, d - 2), h.x + (h.face > 0 ? h.w : 0), h.y + h.h / 2); h.blockCd = 0.5; h.vx = -h.face * 120; h.kb = 0.12; }
     return;
   }
+  if (G.stg) G.stg.hits++;
   h.hp -= dmg; h.inv = ab === 'phase' ? 2.4 : 1.3; h.kb = 0.25; h.vx = (h.x + h.w / 2 < srcX ? -1 : 1) * 140; h.vy = -180;
   SFX.hurt(); G.shake = 0.25; puff(h.x + h.w / 2, h.y + h.h / 2, '#ff5a5a', 8);
   if (h.hp <= 0 && ab === 'revive' && !h.revived) { h.revived = true; h.hp = 2; h.inv = 2.5; banner('DAWN PLATE SAVES YOU!', 2); G.flash = 0.8; SFX.cloak(); }
@@ -1050,7 +1122,7 @@ function updEnemies(dt) {
       if (e.kb <= 0 && e.ground) {
         const near = seen && Math.abs(dx) < 220 && Math.abs(dy) < 70; if (near) e.dir = Math.sign(dx) || e.dir;
         let v = near ? e.speed * 1.7 : e.speed * 0.5; const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-        if (!solid(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) { if (near) v = 0; else e.dir *= -1; }
+        if (!footing(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) { if (near) v = 0; else e.dir *= -1; }
         e.vx = e.dir * v;
         if (near && Math.abs(dx) < 85 && (e.jcd -= dt) < 0) { e.vy = -250; e.vx = e.dir * 190; e.jcd = 1.4; at(e.x, SFX.howl); }
       }
@@ -1063,7 +1135,7 @@ function updEnemies(dt) {
       if (e.mode === 'hang') { e.y = e.baseY + Math.sin(e.t * 2) * 4; if (seen && Math.abs(dx) < 28 && dy > 0) { e.mode = 'drop'; e.vy = 60; } }
       else {
         if (e.mode === 'drop' && e.ground) e.mode = 'crawl';
-        if (e.mode === 'crawl' && e.kb <= 0 && e.ground) { e.dir = seen ? (Math.sign(dx) || e.dir) : e.dir; e.vx = e.dir * e.speed; const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1; if (!solid(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) e.vx = 0; }
+        if (e.mode === 'crawl' && e.kb <= 0 && e.ground) { e.dir = seen ? (Math.sign(dx) || e.dir) : e.dir; e.vx = e.dir * e.speed; const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1; if (!footing(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) e.vx = 0; }
         e.vy = Math.min(e.vy + GRAV * dt, 480); move(e, dt);
       }
     } else if (e.type === 'harpy') { // circles high, then swoops at you
@@ -1334,7 +1406,7 @@ function updEnemies(dt) {
         }
         if (e.ground) {
           const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1;
-          if (!e.boss && e.type !== 'spitter' && !solid(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) { if ((e.type === 'knight' && Math.sign(dx) === e.dir) || e.type === 'archer' || e.type === 'frog') v = 0; else { e.dir *= -1; e.charge = 0; } }
+          if (!e.boss && e.type !== 'spitter' && !footing(Math.floor(ax / T), Math.floor((e.y + e.h + 2) / T))) { if ((e.type === 'knight' && Math.sign(dx) === e.dir) || e.type === 'archer' || e.type === 'frog') v = 0; else { e.dir *= -1; e.charge = 0; } }
           e.vx = e.dir * v;
         }
         if (e.type === 'knight' && e.ground && (e.jcd -= dt) < 0 && Math.abs(dx) < 90 && Math.random() < 0.02) { e.vy = -260; e.jcd = 1.6; }
@@ -1389,6 +1461,7 @@ function startEnding() {
   saveBest(); SFX.love();
 }
 function killEnemy(e) {
+  if (G.stg && !e.clone) G.stg.kills++;
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
   G.hitstop = e.boss ? 0.28 : 0.07; G.flash = Math.max(G.flash || 0, e.boss ? 1 : 0.18);
   G.parts.push({ ring: true, x: cx, y: cy, r: 4, vr: e.boss ? 260 : 140, life: e.boss ? 0.6 : 0.3, c: e.boss ? '#fff' : '#ffe9b0' });
@@ -1402,7 +1475,7 @@ function killEnemy(e) {
   } else if (e.boss) {
     G.boss = null; G.shake = 0.6; SFX.clear(); G.shots = [];
     if (G.princess) { G.princess.free = true; banner('THE PRINCESS IS FREE! GO TO HER!', 4); }
-    else { G.clearT = 4; banner('STAGE CLEAR!', 4); }
+    else celebrate();
   }
 }
 
@@ -1479,7 +1552,8 @@ function updParts(dt) {
     if (p.life <= 0) { G.parts.splice(i, 1); continue; }
     if (p.ring) { p.r += p.vr * dt; continue; }
     if (p.zap || p.bolt) continue;
-    p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text && !p.heart) p.vy += 300 * dt;
+    if (p.conf) p.vx = Math.sin(G.t * 4 + p.ph) * 35; // confetti flutters down
+    p.x += p.vx * dt; p.y += p.vy * dt; if (!p.text && !p.heart && !p.conf) p.vy += 300 * dt;
   }
 }
 
@@ -1601,8 +1675,9 @@ function update(dt) {
   let target = h.x + h.w / 2 - W / 2 + G.look;
   if (G.bossOn) target = G.arenaX * T + 240 - W / 2; // keep the 30-tile boss arena centred on wide screens
   G.cam += (clamp(target, 0, maxCam) - G.cam) * Math.min(1, dt * 6);
+  if (G.stg && G.clearT <= 0 && G.state === 'play') G.stg.t += dt;
   if (G.clearT > 0) {
-    G.clearT -= dt;
+    G.clearT -= dt; updCelebration(dt);
     if (G.clearT <= 0) {
       if (G.stage < THEMES.length) startStage(G.stage + 1);
       else { G.state = 'win'; G.deadT = 0; saveBest(); SFX.clear(); }
@@ -1672,15 +1747,16 @@ function drawBG(th, cam) {
   ctx.lineTo(W, H); ctx.fill();
 }
 function drawTiles(th, cam) {
-  const x0 = Math.floor(cam / T), x1 = Math.min(G.lvl.L - 1, x0 + Math.ceil(W / T) + 1);
+  const x0 = Math.floor(cam / T), x1 = Math.min(G.lvl.L - 1, x0 + Math.ceil(W / T) + 1), slopes = [];
   for (let tx = x0; tx <= x1; tx++) for (let ty = 0; ty < ROWS; ty++) {
     const t = tileAt(tx, ty); if (!t) continue;
     const x = tx * T - cam, y = ty * T;
+    if (isSlope(t)) { slopes.push([x, y, t]); continue; }
     if (t === 1) {
       R(x, y, T, T, th.dirt);
       if ((tx * 7 + ty * 3) % 5 === 0) R(x + 4, y + 6, 3, 2, th.dirt2);
       if ((tx * 3 + ty * 5) % 7 === 0) R(x + 10, y + 11, 2, 2, th.dirt2);
-      if (!solid(tx, ty - 1)) { R(x, y, T, 5, th.grass); R(x, y + 5, T, 1, th.grass2); if (tx % 3 === 0) R(x + 5, y - 2, 1, 2, th.grass); if (tx % 4 === 1) R(x + 11, y - 2, 1, 2, th.grass); }
+      if (!solid(tx, ty - 1) && !isSlope(tileAt(tx, ty - 1))) { R(x, y, T, 5, th.grass); R(x, y + 5, T, 1, th.grass2); if (tx % 3 === 0) R(x + 5, y - 2, 1, 2, th.grass); if (tx % 4 === 1) R(x + 11, y - 2, 1, 2, th.grass); }
     } else if (t === 2) {
       R(x, y, T, T, th.brick); R(x, y, T, 1, 'rgba(255,255,255,.35)'); R(x, y + 7, T, 1, 'rgba(0,0,0,.3)'); R(x + 7, y, 1, 7, 'rgba(0,0,0,.3)'); R(x + 3, y + 8, 1, 8, 'rgba(0,0,0,.3)'); R(x + 11, y + 8, 1, 8, 'rgba(0,0,0,.3)'); R(x, y + 15, T, 1, 'rgba(0,0,0,.4)');
     } else if (t === 3) {
@@ -1689,6 +1765,11 @@ function drawTiles(th, cam) {
       text('?', x + 8, y + 3, 11, '#8a4b00', 'center', false);
     } else if (t === 4) { R(x, y, T, T, '#000'); R(x + 1, y + 1, 14, 14, '#8a6a4a'); R(x + 3, y + 3, 2, 2, '#5a4430'); R(x + 11, y + 3, 2, 2, '#5a4430'); R(x + 3, y + 11, 2, 2, '#5a4430'); R(x + 11, y + 11, 2, 2, '#5a4430'); }
     else if (t === 6) { R(x, y, T, T, '#555067'); R(x, y, T, 1, '#7a7490'); R(x, y + 8, T, 1, '#3a364a'); R(x + (ty % 2 ? 4 : 10), y, 1, 8, '#3a364a'); R(x + (ty % 2 ? 10 : 4), y + 8, 1, 8, '#3a364a'); }
+  }
+  for (const [x, y, t] of slopes) for (let i = 0; i < T; i++) { // slopes drawn last so their grass overlaps the soil below
+    const sy = y + (t === 7 ? T - 1 - i : i);
+    R(x + i, sy, 1, y + T - sy, th.dirt); R(x + i, sy, 1, 5, th.grass); R(x + i, sy + 5, 1, 1, th.grass2);
+    if ((i + (t === 7 ? 2 : 5)) % 7 === 0) R(x + i, sy - 2, 1, 2, th.grass);
   }
 }
 function drawDecor(cam) {
@@ -2111,7 +2192,8 @@ function drawHUD() {
     text(b.name, W / 2, H - 22, 7, '#ffb08a', 'center');
     R(W / 2 - bw / 2 - 1, H - 13, bw + 2, 6, '#000'); R(W / 2 - bw / 2, H - 12, bw * b.hp / b.maxHp, 4, '#ff6a1a');
   }
-  if (G.msgT > 0) {
+  drawCelebration();
+  if (G.msgT > 0 && !(G.cele && G.clearT > 0)) {
     const a = Math.min(1, G.msgT * 2); ctx.globalAlpha = a;
     R(0, 92, W, 30, 'rgba(0,0,0,.55)'); text(G.msg, W / 2, 100, 13, '#ffcc33', 'center');
     ctx.globalAlpha = 1;
